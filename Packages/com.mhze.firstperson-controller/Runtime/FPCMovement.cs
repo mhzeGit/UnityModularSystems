@@ -19,6 +19,7 @@ namespace MHZE.FirstPersonController
         private bool isCrouching;
         private float currentHeight;
         private float targetHeight;
+        private readonly Collider[] standOverlaps = new Collider[8];
 
         // Jump state
         private float coyoteTimer;
@@ -211,7 +212,12 @@ namespace MHZE.FirstPersonController
         {
             bool prevCrouching = isCrouching;
 
-            if (settings.toggleCrouch)
+            if (!isCrouching && currentHeight < targetHeight && !HasRoomToStand())
+            {
+                isCrouching = true;
+                targetHeight = settings.crouchHeight;
+            }
+            else if (settings.toggleCrouch)
             {
                 if (input.CrouchPressed)
                 {
@@ -321,10 +327,30 @@ namespace MHZE.FirstPersonController
 
         public bool HasRoomToStand()
         {
-            Vector3 origin = driver.Transform.position;
-            float checkDist = settings.standHeight - driver.ColliderRadius * 0.5f;
-            return !Physics.SphereCast(origin, driver.ColliderRadius * 0.9f,
-                Vector3.up, out _, checkDist);
+            Transform root = driver.Transform;
+            float bodyRadius = driver.ColliderRadius;
+            float radius = bodyRadius * 0.9f;
+            Vector3 lower = root.position + Vector3.up * Mathf.Max(bodyRadius, settings.crouchHeight - bodyRadius);
+            Vector3 upper = root.position + Vector3.up * Mathf.Max(bodyRadius, settings.standHeight - bodyRadius);
+
+            // A cast from the feet can miss a mesh containing both the floor and the ceiling.
+            // Check the volume swept by the top of the capsule as it rises.
+            Collider[] overlaps = standOverlaps;
+            int count = Physics.OverlapCapsuleNonAlloc(lower, upper, radius, overlaps, Physics.AllLayers, QueryTriggerInteraction.Ignore);
+            if (count == overlaps.Length)
+            {
+                overlaps = Physics.OverlapCapsule(lower, upper, radius, Physics.AllLayers, QueryTriggerInteraction.Ignore);
+                count = overlaps.Length;
+            }
+
+            int playerLayer = root.gameObject.layer;
+            for (int i = 0; i < count; i++)
+            {
+                Collider hit = overlaps[i];
+                if (!hit.transform.IsChildOf(root) && !Physics.GetIgnoreLayerCollision(playerLayer, hit.gameObject.layer))
+                    return false;
+            }
+            return true;
         }
 
         public FPCState GetState()

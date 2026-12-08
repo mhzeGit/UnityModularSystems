@@ -4,6 +4,9 @@ A compact first-person controller (CharacterController or Rigidbody driver) with
 crouching, jumping, head bob, camera effects and scripted look and move. `FirstPersonController`
 is the entry point; `FPCSettings` holds the tuning values.
 
+The controller checks headroom across the capsule width before and during standing. In hold mode,
+releasing crouch under a low ceiling keeps the player crouched until the capsule clears it.
+
 ## Scripted control
 
 - `ForceLookAt`, `StopForceLook`: turn the view toward a point or transform.
