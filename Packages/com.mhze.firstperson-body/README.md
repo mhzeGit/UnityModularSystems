@@ -35,7 +35,7 @@ A visible lower body for a first-person player: legs that step with foot IK, and
   stepReach), so longer legs (`Leg Scale`) with a longer `stepReach` take fewer steps.
 - `Leg Scale` lengthens the thighs and calves (the shoes keep their size); the hips rise to match.
 - The hips sink (up to `Max Stride Drop`) so a planted foot far ahead or behind is reached with a bent knee instead of a
-  stretched leg. A planted foot still out of reach behind raises its heel, pivoting on the ball of the foot, instead of
+  stretched leg. A planted foot still out of reach behind raises its heel, pivoting on the toe joint, instead of
   being dragged: the toes stay where they were planted.
 - `View` (optional, with `Eye`): the camera the player sees through. When it trails the eyes (smoothing, head bob) the
   body moves sideways with it, up to `Max View Lag`, so it does not slide around the view; height stays with the player.
