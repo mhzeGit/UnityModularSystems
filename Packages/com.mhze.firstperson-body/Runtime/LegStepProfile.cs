@@ -13,7 +13,7 @@ namespace MHZE.FirstPersonBody
     [CreateAssetMenu(menuName = "MHZE/First Person Body/Leg Step Profile", fileName = "LegStepProfile")]
     public sealed class LegStepProfile : ScriptableObject
     {
-        [Tooltip("Seconds a foot is in the air for one step. Faster movement keeps this and plants each foot for less time, so a run has moments with both feet in the air.")]
+        [Tooltip("Longest a foot is in the air for one step. Faster movement plants each foot for less time and swings it quicker, so one foot is always on the ground.")]
         [Min(0.05f)] public float duration = 0.34f;
 
         [Tooltip("x: swing time 0..1. y: progress from the lift point (0) to the landing point (1). Above 1 overshoots then settles.")]

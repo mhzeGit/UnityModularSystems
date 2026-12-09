@@ -85,7 +85,7 @@ namespace MHZE.FirstPersonBody
         [SerializeField] private Transform view;
         [Tooltip("Farthest the body follows the camera away from the eyes, metres; beyond that (a cut, a teleport) it stays with the player.")]
         [SerializeField] private float maxViewLag = 1f;
-        [Tooltip("Needs View. x: how far the view looks down, 0 = level, 1 = straight down. y: metres the visible body (not where the feet step) moves back, so looking straight down shows belt, legs and shoes, not the cut-off chest under the eyes.")]
+        [Tooltip("Needs View. x: how far the view looks down, 0 = level, 1 = straight down. y: metres the body and where its feet step move back, so looking straight down shows belt, legs and shoes, not the cut-off chest under the eyes.")]
         [SerializeField] private AnimationCurve lookDownShift = DefaultLookDownShift();
         [Tooltip("What the feet stand on. Colliders under this object's parent (the player) are always ignored.")]
         [SerializeField] private LayerMask groundLayers = ~0;
@@ -115,7 +115,7 @@ namespace MHZE.FirstPersonBody
         private float _restHipY, _legReach, _hipY, _hipVel;
         private float _standingEye = -1f;
         private Vector3 _lastPos, _velocity;
-        private float _phase, _airTime, _fallSpeed, _stance, _lookBack;
+        private float _phase, _airTime, _fallSpeed, _stance, _swingTime, _lookBack;
         private bool _ready, _airborne, _visible = true;
         // A script reload during Play (editor only) keeps the private fields it can serialize but drops the legs' runtime
         // state; without this the body would throw every frame, with it the body just stops until Play restarts.
@@ -269,7 +269,7 @@ namespace MHZE.FirstPersonBody
                 lag.y = 0f;
                 if (lag.sqrMagnitude > maxViewLag * maxViewLag) lag = Vector3.zero;
             }
-            // Moves only the visible body (UpdateHips): moving where the feet step would make looking down take steps.
+            // Moves the visible body (UpdateHips) and the feet's rest spots (Home) back together, so the legs stay under the hips.
             _lookBack = view != null ? lookDownShift.Evaluate(Mathf.Clamp01(-view.forward.y)) : 0f;
             Transform parent = transform.parent;
             transform.localPosition = _restLocalPos + (parent != null ? parent.InverseTransformVector(lag) : lag);
@@ -304,7 +304,7 @@ namespace MHZE.FirstPersonBody
                     float k = 1f - Mathf.Exp(-14f * dt);
                     foreach (Leg leg in Legs())
                     {
-                        Vector3 hang = transform.TransformPoint(leg.homeLocal) + Vector3.up * 0.08f;
+                        Vector3 hang = HomeWorld(leg) + Vector3.up * 0.08f;
                         leg.footPos = Vector3.Lerp(leg.footPos, hang, k);
                         leg.normal = Vector3.up;
                         leg.yaw = transform.rotation;
@@ -325,16 +325,18 @@ namespace MHZE.FirstPersonBody
             if (walking)
             {
                 // Each foot: planted while the body covers its stance (a land-ahead to lift-behind sweep), then one swing.
-                // Faster movement shortens the planted time, never the swing, so a run gets airborne moments.
+                // A swing never outlasts the other foot's planted time: one foot is always down (no hopping).
                 float stance = Mathf.Min(2f * p.stepReach, Speed * p.maxStanceTime);
                 _stance = stance;
-                float cycle = stance / Speed + p.duration;
+                _swingTime = Mathf.Min(p.duration, stance / Speed);
+                float cycle = stance / Speed + _swingTime;
                 _phase += dt / cycle;
                 // A planted foot left too far from its rest spot (speeding up, turning fast) steps now, and the rhythm
-                // restarts from that step instead of letting the leg stretch until its turn comes.
-                if (!Leashed(_left, 0f, _right, 0.5f, p)) Leashed(_right, 0.5f, _left, 0f, p);
-                TryPhaseStep(_left, 0f, stance, p);
-                TryPhaseStep(_right, 0.5f, stance, p);
+                // restarts from that step instead of letting the leg stretch until its turn comes. Never while the other
+                // foot is in the air: both would be off the ground.
+                if (!_left.swinging && !_right.swinging && !Leashed(_left, 0f, _right, 0.5f, p)) Leashed(_right, 0.5f, _left, 0f, p);
+                TryPhaseStep(_left, _right, 0f, stance, p);
+                TryPhaseStep(_right, _left, 0.5f, stance, p);
             }
             else if (!_left.swinging && !_right.swinging)
             {
@@ -343,7 +345,7 @@ namespace MHZE.FirstPersonBody
                 float dl = Flat(_left.footPos - HomeWorld(_left));
                 float dr = Flat(_right.footPos - HomeWorld(_right));
                 Leg far = dl >= dr ? _left : _right;
-                if (Mathf.Max(dl, dr) > p.idleTolerance) BeginStep(far, 0f, p);
+                if (Mathf.Max(dl, dr) > p.idleTolerance) BeginStep(far, 0f, p.duration, p);
             }
         }
 
@@ -355,18 +357,17 @@ namespace MHZE.FirstPersonBody
             return true;
         }
 
-        private void TryPhaseStep(Leg leg, float offset, float stance, LegStepProfile p)
+        private void TryPhaseStep(Leg leg, Leg other, float offset, float stance, LegStepProfile p)
         {
             int index = Mathf.FloorToInt(_phase + offset);
-            if (index == leg.phaseIndex) return;
+            if (index == leg.phaseIndex || other.swinging) return; // waits for the other foot to land
             leg.phaseIndex = index;
-            if (!leg.swinging) BeginStep(leg, stance, p);
+            if (!leg.swinging) BeginStep(leg, stance, _swingTime, p);
         }
 
         /// <summary>Lifts a foot toward where its rest spot will be when it lands; stance 0 = a standing step.</summary>
-        private void BeginStep(Leg leg, float stance, LegStepProfile p)
+        private void BeginStep(Leg leg, float stance, float time, LegStepProfile p)
         {
-            float time = p.duration;
             RaycastHit hit = GroundAt(LandingTarget(leg, time, stance));
 
             leg.stepProfile = p;
@@ -387,7 +388,7 @@ namespace MHZE.FirstPersonBody
         /// </summary>
         private Vector3 LandingTarget(Leg leg, float time, float stance)
         {
-            Vector3 target = transform.position + _velocity * time + transform.rotation * leg.homeLocal;
+            Vector3 target = HomeWorld(leg) + _velocity * time;
             if (stance > 0f && Speed > walkThreshold) target += _velocity.normalized * (stance * 0.5f);
             return target;
         }
@@ -524,7 +525,7 @@ namespace MHZE.FirstPersonBody
 
         // ------------------------------------------------------------------ helpers
 
-        private Vector3 HomeWorld(Leg leg) => transform.position + transform.rotation * leg.homeLocal;
+        private Vector3 HomeWorld(Leg leg) => transform.position + transform.rotation * (leg.homeLocal + Vector3.back * _lookBack);
 
         private static float Flat(Vector3 v) => new Vector2(v.x, v.z).magnitude;
 
