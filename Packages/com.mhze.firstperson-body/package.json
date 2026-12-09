@@ -1,6 +1,6 @@
 {
   "name": "com.mhze.firstperson-body",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "displayName": "First Person Body",
   "description": "A visible lower body for a first-person player: any rigged character model stood under the player, its upper body hidden, legs that step procedurally with two-bone foot IK on stairs and slopes (curve-profile gait), and footsteps that detect the surface under each foot (tagged colliders, terrain layers, the material of the hit sub-mesh, physic material) to play that surface's sounds and a puff of dust. Optional link to the MHZE First Person Controller for crouch height and seats.",
   "unity": "2022.3",

@@ -22,17 +22,15 @@ A visible lower body for a first-person player: legs that step with foot IK, and
 - Each frame the bones are reset to the bind pose, then a two-bone IK puts each ankle over its foot point, knees bending
   forward and slightly out. The foot is laid flat on the ground normal (bind-pose toe splay kept, toes `Foot Pitch` down),
   with the step's roll on top.
-- Walking: steps come at the profile's `cadence` (steps per second by speed). Each foot is planted for its stance, sweeping
-  from `stepReach` ahead of its hip to `stepReach` behind; where the stride is longer than that sweep, the planted foot slides
-  along with the body for the rest, so a fast run takes about 3 steps a second instead of stretching the legs. Then it
-  swings for `duration`, or for less when the other foot is planted for less, so one foot is always on the ground
-  (no hops); the left foot lifts at phase 0 and the right at 0.5 of that cycle. A lifting foot aims at where
-  its rest spot under the hip will be when it lands, plus half the stance, so it lands `stepReach` ahead and lifts that
-  far behind. Faster movement plants each foot for less time and swings it quicker. A foot never lifts while the other is
-  in the air. A swinging foot re-aims every frame at where the body will be when it lands, so speeding up, stopping or
-  turning mid-step lands right. A planted foot farther than `maxReach` from its rest spot (a fast turn, a sudden start)
-  steps at once and the rhythm restarts from it; while the other foot is in the air it is dragged along instead, so
-  speeding up never stretches the leg.
+- Walking: a planted foot never slides. It stays where it landed until the body has carried it half the stance,
+  `min(2 x stepReach, speed x maxStanceTime)`, behind its rest spot under the hip (the leg stretched back), then swings to
+  half the stance ahead. The swing lasts `duration`, or less when the other foot is planted for less, and a foot lifts
+  only while the other is down, so one foot is always on the ground (no hops). The first step when starting to move
+  goes at once. A lifting foot aims at where its rest spot will be when it lands, plus half the stance, and re-aims every
+  frame, so speeding up, stopping or turning mid-step lands right. A planted foot farther than `maxReach` from its rest
+  spot (a fast turn) steps at once; if the other foot is still in the air then, that swing lands sooner instead, so the
+  planted leg never stretches. The step rate follows from the reach: at 4.5 m/s with the default 0.4 m reach, about 5.6
+  steps a second.
 - The hips sink (up to `Max Stride Drop`) so a planted foot far ahead or behind is reached with a bent knee instead of a
   stretched leg.
 - `View` (optional, with `Eye`): the camera the player sees through. When it trails the eyes (smoothing, head bob) the
@@ -59,9 +57,9 @@ defaults below are used). All curves share x = swing time, 0 = the foot lifts, 1
 | `lift` | y = foot height as a fraction of `liftHeight`; ends at 0 |
 | `roll` | y = sole tilt as a fraction of `rollDegrees`; +1 toes down (push off), -1 toes up (heel strike) |
 | `duration` | longest a foot is in the air for one step; faster movement swings quicker so one foot stays down |
-| `stepReach` | how far ahead of its hip a foot lands, and how far behind it lifts (m) |
-| `maxReach` | a planted foot farther than this from its rest spot steps at once, off the rhythm (m) |
-| `cadence` | curve: x = speed (m/s), y = steps per second; fewer steps than `stepReach` allows make planted feet slide |
+| `stepReach` | how far ahead of its rest spot a foot lands, and how far behind it lifts (m); longer = fewer steps |
+| `maxReach` | a planted foot is never left farther than this from its rest spot: it steps, or the other lands sooner (m) |
+| `maxStanceTime` | longest a foot stays planted while moving (s); slow walking takes shorter steps |
 | `idleTolerance` | standing: how far a foot may drift before it steps back |
 
 The profile is read when each step starts, so edits apply from the next step, also in Play Mode.

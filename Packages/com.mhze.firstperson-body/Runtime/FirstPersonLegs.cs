@@ -19,7 +19,8 @@ namespace MHZE.FirstPersonBody
     /// Procedural legs for a first-person player: stands a rigged character model under the player (this object goes
     /// under the player root, which turns with the view's yaw), hides the bones listed in Hidden Bones, and walks the
     /// two legs with a stepping gait and two-bone foot IK. Feet stay planted on the ground (stairs, slopes) and swing to
-    /// where the body is going, one at a time, in a rhythm set by the speed and the <see cref="LegStepProfile"/>; the hips
+    /// where the body is going, one at a time: a planted foot never slides and lifts only once the body has carried it
+    /// Step Reach behind (see <see cref="LegStepProfile"/>); the hips
     /// sink to reach lower ground and follow the eyes down when crouching. Raises <see cref="Stepped"/> each time a foot
     /// lands. No Animator or clips: the model's bind pose is the rest pose, whatever it is, and only the legs move.
     /// </summary>
@@ -56,7 +57,6 @@ namespace MHZE.FirstPersonBody
             public Vector3 from, to, fromNormal;
             public Quaternion fromYaw;
             public LegStepProfile stepProfile;
-            public int phaseIndex;
             public float roll;
 
             public Leg(LegBones bones)
@@ -104,7 +104,7 @@ namespace MHZE.FirstPersonBody
         [Tooltip("Highest ground a foot steps onto above the player's feet, metres; anything higher is a wall or a table.")]
         [SerializeField] private float maxStepUp = 0.4f;
         [Tooltip("Farthest the hips sink so a foot planted far ahead or behind is reached with a bent knee instead of a stretched leg, metres.")]
-        [SerializeField] private float maxStrideDrop = 0.12f;
+        [SerializeField] private float maxStrideDrop = 0.15f;
         [Tooltip("Slowest horizontal speed that counts as walking, m/s.")]
         [SerializeField] private float walkThreshold = 0.25f;
 
@@ -115,8 +115,8 @@ namespace MHZE.FirstPersonBody
         private float _restHipY, _legReach, _hipY, _hipVel;
         private float _standingEye = -1f;
         private Vector3 _lastPos, _velocity;
-        private float _phase, _airTime, _fallSpeed, _stance, _swingTime, _slide, _lookBack;
-        private bool _ready, _airborne, _visible = true;
+        private float _airTime, _fallSpeed, _stance, _swingTime, _lookBack;
+        private bool _ready, _airborne, _striding, _visible = true;
         // A script reload during Play (editor only) keeps the private fields it can serialize but drops the legs' runtime
         // state; without this the body would throw every frame, with it the body just stops until Play restarts.
         [NonSerialized] private bool _awake;
@@ -194,7 +194,6 @@ namespace MHZE.FirstPersonBody
             _legs = new[] { _left, _right };
             _ready = false;
             _standingEye = -1f;
-            _phase = 0f;
             InitLeg(_left, -1f);
             InitLeg(_right, 1f);
             _restHipY = (transform.InverseTransformPoint(_left.thigh.position).y
@@ -251,7 +250,6 @@ namespace MHZE.FirstPersonBody
 
             UpdateAir(dt, verticalSpeed);
             if (!_airborne) UpdateGait(dt, p);
-            SlidePlanted(dt, p);
             UpdateSwings(dt);
             UpdateHips(dt);
             SolveLeg(_left, -1f);
@@ -322,29 +320,28 @@ namespace MHZE.FirstPersonBody
 
         private void UpdateGait(float dt, LegStepProfile p)
         {
-            bool walking = Speed > walkThreshold;
-            if (walking)
+            if (Speed > walkThreshold)
             {
-                // Each foot: planted for its stance (a land-ahead to lift-behind sweep), then one swing, at the profile's
-                // cadence. A swing never outlasts the other foot's planted time: one foot is always down (no hopping).
-                float cycle = 2f / Mathf.Max(0.2f, p.cadence.Evaluate(Speed));
-                _swingTime = Mathf.Min(p.duration, cycle * 0.5f);
-                float stanceTime = cycle - _swingTime;
-                float stance = Mathf.Min(2f * p.stepReach, Speed * stanceTime);
+                // A planted foot stays where it is until the body has carried it half the stance behind its rest spot (the
+                // leg stretched back), then swings to half the stance ahead. The swing lasts no longer than the other foot's
+                // planted time and a foot lifts only while the other is down, so one foot is always on the ground.
+                float stance = Mathf.Min(2f * p.stepReach, Speed * p.maxStanceTime);
                 _stance = stance;
-                // The legs cover only the stance; the planted foot slides along with the body for the rest of the stride.
-                _slide = Mathf.Max(0f, Speed - stance / stanceTime);
-                _phase += dt / cycle;
-                // A planted foot left too far from its rest spot (speeding up, turning fast) steps now, and the rhythm
-                // restarts from that step instead of letting the leg stretch until its turn comes. Never while the other
-                // foot is in the air: both would be off the ground.
-                if (!_left.swinging && !_right.swinging && !Leashed(_left, 0f, _right, 0.5f, p)) Leashed(_right, 0.5f, _left, 0f, p);
-                TryPhaseStep(_left, _right, 0f, stance, p);
-                TryPhaseStep(_right, _left, 0.5f, stance, p);
+                _swingTime = Mathf.Min(p.duration, stance / Speed);
+                if (_left.swinging || _right.swinging) return;
+                Vector3 dir = _velocity / Speed;
+                float bl = Behind(_left, dir), br = Behind(_right, dir);
+                Leg rear = bl >= br ? _left : _right;
+                bool go = !_striding                                          // first step: feet side by side
+                          || Mathf.Max(bl, br) >= stance * 0.5f               // stretched back
+                          || Flat(rear.footPos - HomeWorld(rear)) > p.maxReach; // a fast turn
+                if (!go) return;
+                _striding = true;
+                BeginStep(rear, stance, _swingTime, p);
             }
             else
             {
-                _slide = 0f;
+                _striding = false;
                 if (_left.swinging || _right.swinging) return;
                 _stance = 0f;
                 // Standing: tidy the foot that is farthest from its rest spot, one at a time.
@@ -355,46 +352,8 @@ namespace MHZE.FirstPersonBody
             }
         }
 
-        /// <summary>
-        /// Planted feet slide along with the body by <see cref="_slide"/>, staying on the ground. While the other foot is in
-        /// the air (it cannot step yet), a planted foot is also dragged so it never gets farther than Max Reach from its rest
-        /// spot: speeding up does not stretch the leg.
-        /// </summary>
-        private void SlidePlanted(float dt, LegStepProfile p)
-        {
-            if (_airborne) return;
-            Vector3 step = _slide > 0f ? _velocity.normalized * (_slide * dt) : Vector3.zero;
-            foreach (Leg leg in Legs())
-            {
-                if (leg.swinging) continue;
-                Vector3 foot = leg.footPos + step;
-                Leg other = leg == _left ? _right : _left;
-                Vector3 home = HomeWorld(leg);
-                Vector3 off = foot - home;
-                off.y = 0f;
-                if (other.swinging && off.magnitude > p.maxReach) foot = home + off.normalized * p.maxReach;
-                if (foot == leg.footPos) continue;
-                leg.ground = GroundAt(foot);
-                leg.footPos = leg.ground.point;
-                leg.normal = leg.ground.normal;
-            }
-        }
-
-        private bool Leashed(Leg leg, float offset, Leg other, float otherOffset, LegStepProfile p)
-        {
-            if (leg.swinging || Flat(leg.footPos - HomeWorld(leg)) <= p.maxReach) return false;
-            _phase += 1f - Mathf.Repeat(_phase + offset, 1f); // this leg's turn is now
-            other.phaseIndex = Mathf.FloorToInt(_phase + otherOffset); // and the other keeps its half cycle away
-            return true;
-        }
-
-        private void TryPhaseStep(Leg leg, Leg other, float offset, float stance, LegStepProfile p)
-        {
-            int index = Mathf.FloorToInt(_phase + offset);
-            if (index == leg.phaseIndex || other.swinging) return; // waits for the other foot to land
-            leg.phaseIndex = index;
-            if (!leg.swinging) BeginStep(leg, stance, _swingTime, p);
-        }
+        /// <summary>How far behind its rest spot a foot is along <paramref name="dir"/>, metres (negative: ahead).</summary>
+        private float Behind(Leg leg, Vector3 dir) => -Vector3.Dot(leg.footPos - HomeWorld(leg), dir);
 
         /// <summary>Lifts a foot toward where its rest spot will be when it lands; stance 0 = a standing step.</summary>
         private void BeginStep(Leg leg, float stance, float time, LegStepProfile p)
@@ -430,6 +389,14 @@ namespace MHZE.FirstPersonBody
             {
                 if (!leg.swinging) continue;
                 LegStepProfile p = leg.stepProfile;
+                // The planted foot keeps its spot: if it would stretch past Max Reach before this foot lands, land sooner.
+                Leg other = leg == _left ? _right : _left;
+                if (_stance > 0f && !_airborne && !other.swinging && Speed > walkThreshold)
+                {
+                    float room = Mathf.Max(0f, p.maxReach - Flat(other.footPos - HomeWorld(other)));
+                    float allowed = Mathf.Max(0.04f, room / Speed);
+                    if ((1f - leg.swingT) * leg.swingTime > allowed) leg.swingTime = allowed / Mathf.Max(1e-3f, 1f - leg.swingT);
+                }
                 leg.swingT = Mathf.Min(1f, leg.swingT + dt / leg.swingTime);
                 float t = leg.swingT;
 
@@ -499,8 +466,7 @@ namespace MHZE.FirstPersonBody
             PlantAll();
             _hipY = _legReach;
             _hipVel = 0f;
-            _left.phaseIndex = Mathf.FloorToInt(_phase);
-            _right.phaseIndex = Mathf.FloorToInt(_phase + 0.5f);
+            _striding = false;
         }
 
         private void PlantAll()
