@@ -47,7 +47,7 @@ namespace MHZE.FirstPersonBody
         {
             public readonly Transform thigh, calf, foot, toe;
             public Quaternion restThigh, restCalf, flatFoot;
-            public float upper, lower;
+            public float upper, lower, ball;
             public Vector3 homeLocal;
             public Vector3 footPos, normal = Vector3.up;
             public Quaternion yaw = Quaternion.identity;
@@ -229,6 +229,8 @@ namespace MHZE.FirstPersonBody
             Vector3 want = Quaternion.AngleAxis(footPitch, Vector3.Cross(Vector3.up, level)) * level;
             Quaternion footInBody = Quaternion.Inverse(transform.rotation) * leg.foot.rotation;
             leg.flatFoot = Quaternion.FromToRotation(toes, want) * footInBody;
+            // How far the ball of the foot (the toe joint) is ahead of the ankle when the foot is flat.
+            leg.ball = leg.toe != null ? Vector3.Distance(leg.toe.position, leg.foot.position) * Mathf.Cos(footPitch * Mathf.Deg2Rad) : 0f;
 
             Vector3 hip = transform.InverseTransformPoint(leg.thigh.position);
             leg.homeLocal = new Vector3(hip.x + side * stanceWidth, 0f, hip.z + footForward);
@@ -514,11 +516,13 @@ namespace MHZE.FirstPersonBody
 
             Vector3 hip = leg.thigh.position;
             Vector3 ankle = leg.footPos + leg.normal * ankleHeight;
+            float maxLength = (leg.upper + leg.lower) * 0.999f;
+            float heel = HeelLift(leg, hip, ref ankle, maxLength);
             Vector3 reach = ankle - hip;
             float length = reach.magnitude;
             if (length < 1e-4f) return;
             Vector3 dir = reach / length;
-            length = Mathf.Clamp(length, Mathf.Abs(leg.upper - leg.lower) + 1e-3f, (leg.upper + leg.lower) * 0.999f);
+            length = Mathf.Clamp(length, Mathf.Abs(leg.upper - leg.lower) + 1e-3f, maxLength);
 
             // Knees bend forward and a little outward.
             Vector3 pole = Vector3.ProjectOnPlane(transform.forward + transform.right * (side * 0.15f), dir);
@@ -533,7 +537,28 @@ namespace MHZE.FirstPersonBody
             leg.calf.rotation = Quaternion.FromToRotation(leg.foot.position - kneeNow, hip + dir * length - kneeNow) * leg.calf.rotation;
 
             leg.foot.rotation = Quaternion.FromToRotation(Vector3.up, leg.normal) * leg.yaw
-                                * Quaternion.AngleAxis(leg.roll, Vector3.right) * leg.flatFoot;
+                                * Quaternion.AngleAxis(leg.roll + heel, Vector3.right) * leg.flatFoot;
+        }
+
+        // A planted foot left behind farther than the leg reaches: raise the heel, pivoting on the ball of the foot, just
+        // enough for the straight leg to reach, instead of dragging the foot. Returns the heel angle in degrees.
+        private static float HeelLift(Leg leg, Vector3 hip, ref Vector3 ankle, float maxLength)
+        {
+            if (leg.swinging || leg.ball <= 0f || (ankle - hip).sqrMagnitude <= maxLength * maxLength) return 0f;
+            Vector3 fwd = Vector3.ProjectOnPlane(leg.yaw * Vector3.forward, leg.normal).normalized;
+            Vector3 ball = leg.footPos + fwd * leg.ball;
+            Vector3 axis = Vector3.Cross(leg.normal, fwd);
+            Vector3 arm = ankle - ball;
+            if (Vector3.Dot(hip - ball, fwd) <= 0f) return 0f; // the foot is ahead of the hip: lifting the heel would not help
+            float lo = 0f, hi = 60f;
+            for (int i = 0; i < 10; i++)
+            {
+                float mid = (lo + hi) * 0.5f;
+                if ((ball + Quaternion.AngleAxis(mid, axis) * arm - hip).sqrMagnitude > maxLength * maxLength) lo = mid;
+                else hi = mid;
+            }
+            ankle = ball + Quaternion.AngleAxis(hi, axis) * arm;
+            return hi;
         }
 
         // ------------------------------------------------------------------ helpers
