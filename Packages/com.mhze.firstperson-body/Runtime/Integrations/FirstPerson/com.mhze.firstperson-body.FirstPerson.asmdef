@@ -1,0 +1,25 @@
+{
+  "name": "com.mhze.firstperson-body.FirstPerson",
+  "rootNamespace": "MHZE.FirstPersonBody",
+  "references": [
+    "com.mhze.firstperson-body.Runtime",
+    "com.mhze.firstperson-controller.Runtime"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [
+    "MHZE_FIRSTPERSON_BODY_FPC"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.mhze.firstperson-controller",
+      "expression": "",
+      "define": "MHZE_FIRSTPERSON_BODY_FPC"
+    }
+  ],
+  "noEngineReferences": false
+}
