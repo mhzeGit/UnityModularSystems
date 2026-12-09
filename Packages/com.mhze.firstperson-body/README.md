@@ -45,7 +45,15 @@ A visible lower body for a first-person player: legs that step with foot IK, and
 - Standing: a foot farther than `Idle Tolerance` from its rest spot (after turning on the spot) steps back, one at a time.
 - Ground under each foot is a downward ray between `Max Step Up` above and `Max Step Down` below the player's feet,
   ignoring the player's own colliders and anything steeper than 60 degrees. The hips sink to the lowest foot's ground.
-- In the air (no ground within 0.25 m for 0.12 s) the feet dangle under the body; touching down raises a landing step.
+- In the air (no ground within 0.25 m for 0.12 s) the legs take the air pose of the `Air Profile` (`LegAirProfile`, below);
+  touching down raises a landing step and the knees give (a hip dip that grows with the fall speed).
+- Climbing: off the ground and hanging still (`climbAfter`, 0.2 s) with a wall within `wallReach` in front of the hips, the
+  feet go onto the wall: each foot stays on its hold while the body climbs past it and steps once it is `stepReach` from
+  its rest height (`footHeight` above the player's feet), one foot at a time, lifting out from the wall. A foot stands with
+  the ball of the foot on the nearest rung or ledge top within `holdSearch` of its rest height, else presses its toes
+  against the wall there; the knees point at the wall. Climbing ends when the wall is gone (over the top), the body falls
+  faster than `letGoSpeed`, or it touches ground. Nothing to call: any script that holds the player still in front of a
+  wall (a ladder, a climbing wall) gets it. `IsClimbing` tells.
 - `FootBone(isLeft)` and `ToeBone(isLeft)` give the leg's foot and toe bones (read-only), for effects that follow the real feet.
 - `Stepped` (a `FootStep`: ground hit, which foot, landing or not, speed) fires when a foot lands.
 - Hiding: setting `Visible` off moves the body back out of view, then hides it and its steps; on again, it moves back in
@@ -55,6 +63,24 @@ A visible lower body for a first-person player: legs that step with foot IK, and
   may hide it at once; a destroyed owner stops counting). `IsShown` is true while the body is on screen in place. The motion is a curve profile
   (`Create > MHZE > First Person Body > Body Hide Profile`): x = time over `duration` (0.35 s), y = share of `distance`
   (0.7 m) moved back, 0 = in place, 1 = fully back, where it disappears; showing plays it backwards. Default: ease in.
+
+### Air profile (`LegAirProfile`)
+
+`Create > MHZE > First Person Body > Leg Air Profile`. Read when each jump, fall or climb starts.
+
+- `tuck` (x = vertical speed m/s, y = share of `tuckHeight` 0.3 m, plus `tuckForward`): knees up while rising (y 1 at
+  +3 m/s), half at the top, legs reaching down for the ground when falling fast (y 0 at -8 m/s).
+- `split` (x = seconds in the air, y = share of `splitDistance` 0.18 m): the foot still down at take-off trails, the
+  other leads, like a stride held in the air.
+- `toePoint` (22 degrees) toes down; `trail` (0.04 s) the feet trail the body's horizontal movement; `follow` (12/s) how
+  quickly they ease into the pose.
+- Long fall: after `pedalAfter` (0.4 s) of falling faster than 1 m/s the legs pedal: `pedal` (x = time along one pedal
+  of `pedalPeriod` 0.75 s, looping; y = -1..1 share of `pedalDistance`, the left foot forward, the right mirrored; the
+  forward foot lifts).
+- Landing: `landDip` (x = time over `landTime` 0.35 s, y = share of the dip) with the dip `dipPerSpeed` x fall speed, at
+  most `maxLandDip` (0.15 m).
+- Climbing (above): `climbAfter`, `wallReach`, `footHeight`, `stepReach`, `holdSearch`, `stepTime` (0.28 s; the step's
+  travel, lift and roll curves are the Step Profile's, the lift out from the wall), `letGoSpeed`.
 
 ### Step profile (`LegStepProfile`)
 
