@@ -51,7 +51,8 @@ A visible lower body for a first-person player: legs that step with foot IK, and
 - Hiding: setting `Visible` off moves the body back out of view, then hides it and its steps; on again, it moves back in
   with its feet starting where the player stands. With `Eye` set it also hides by itself while the eyes are below
   `Hide Below Eye` (0.65) of their standing height (a deep crouch or crawl, lying on the floor), and shows again above
-  `Show Above Eye` (0.75). `IsShown` is true while the body is on screen in place. The motion is a curve profile
+  `Show Above Eye` (0.75). Scripted moments hide it with `Hide(owner)` and show it with `Unhide(owner)` (several owners
+  may hide it at once; a destroyed owner stops counting). `IsShown` is true while the body is on screen in place. The motion is a curve profile
   (`Create > MHZE > First Person Body > Body Hide Profile`): x = time over `duration` (0.35 s), y = share of `distance`
   (0.7 m) moved back, 0 = in place, 1 = fully back, where it disappears; showing plays it backwards. Default: ease in.
 

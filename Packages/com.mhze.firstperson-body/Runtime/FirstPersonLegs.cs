@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace MHZE.FirstPersonBody
@@ -131,6 +132,7 @@ namespace MHZE.FirstPersonBody
         private bool _low, _hiding, _rendered = true;
         private float _tuck, _tuckBack;
         private BodyHideProfile _tuckMotion;
+        private readonly HashSet<object> _hiders = new HashSet<object>();
         // A script reload during Play (editor only) keeps the private fields it can serialize but drops the legs' runtime
         // state; without this the body would throw every frame, with it the body just stops until Play restarts.
         [NonSerialized] private bool _awake;
@@ -175,6 +177,22 @@ namespace MHZE.FirstPersonBody
             set => _visible = value;
         }
 
+        /// <summary>
+        /// Hides the body for a scripted moment where standing legs would look wrong (a slide, a ride): it moves back out of
+        /// view, then disappears. Several owners may hide it at once; it shows again when every one has called
+        /// <see cref="Unhide"/>. A destroyed owner stops counting.
+        /// </summary>
+        public void Hide(object owner)
+        {
+            if (owner != null) _hiders.Add(owner);
+        }
+
+        /// <summary>Ends this owner's <see cref="Hide"/>.</summary>
+        public void Unhide(object owner)
+        {
+            if (owner != null) _hiders.Remove(owner);
+        }
+
         /// <summary>True while the body is on screen in place, stepping: not hidden, not moving out or in. Hidden bodies raise no steps.</summary>
         public bool IsShown => _rendered && !_hiding && _tuck <= 0f;
 
@@ -201,6 +219,7 @@ namespace MHZE.FirstPersonBody
             _hiding = !_visible;
             _tuck = _visible ? 0f : 1f;
             _low = false;
+            _hiders.Clear();
 
             if (!Mathf.Approximately(legScale, 1f))
                 foreach (LegBones bones in new[] { left, right })
@@ -306,7 +325,8 @@ namespace MHZE.FirstPersonBody
             }
             else _low = false;
 
-            bool hide = !_visible || _low;
+            if (_hiders.Count > 0) _hiders.RemoveWhere(o => o is UnityEngine.Object u && u == null);
+            bool hide = !_visible || _low || _hiders.Count > 0;
             if (hide != _hiding || _tuckMotion == null)
             {
                 _hiding = hide;
