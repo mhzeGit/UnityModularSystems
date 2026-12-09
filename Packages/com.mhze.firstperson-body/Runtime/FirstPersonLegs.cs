@@ -87,6 +87,14 @@ namespace MHZE.FirstPersonBody
         [SerializeField] private float maxViewLag = 1f;
         [Tooltip("Needs View. x: how far the view looks down, 0 = level, 1 = straight down. y: metres the body and where its feet step move back, so looking straight down shows belt, legs and shoes, not the cut-off chest under the eyes.")]
         [SerializeField] private AnimationCurve lookDownShift = DefaultLookDownShift();
+
+        [Header("Hiding")]
+        [Tooltip("How the body moves back out of view before it hides, and back in when shown. Empty uses the defaults.")]
+        [SerializeField] private BodyHideProfile hideProfile;
+        [Tooltip("Needs Eye. The body hides while the eyes are lower than this share of their standing height (a deep crouch or crawl, lying on the floor), where standing legs would look wrong. 0 = never.")]
+        [Range(0f, 1f)] [SerializeField] private float hideBelowEye = 0.65f;
+        [Tooltip("Needs Eye. Hidden that way, the body shows again once the eyes are back above this share of their standing height. Keep it a little above Hide Below Eye so it does not flicker.")]
+        [Range(0f, 1f)] [SerializeField] private float showAboveEye = 0.75f;
         [Tooltip("What the feet stand on. Colliders under this object's parent (the player) are always ignored.")]
         [SerializeField] private LayerMask groundLayers = ~0;
         [Tooltip("Makes the legs longer than the model's: thighs and calves scale by this, shoes keep their size, and the hips rise to match. Longer legs take longer, fewer steps (raise Step Reach with them).")]
@@ -119,6 +127,10 @@ namespace MHZE.FirstPersonBody
         private Vector3 _lastPos, _velocity;
         private float _airTime, _fallSpeed, _stance, _swingTime, _lookBack;
         private bool _ready, _airborne, _striding, _visible = true;
+        // Hiding: _tuck is the time along the hide motion, 0 = shown in place, 1 = moved back and hidden.
+        private bool _low, _hiding, _rendered = true;
+        private float _tuck, _tuckBack;
+        private BodyHideProfile _tuckMotion;
         // A script reload during Play (editor only) keeps the private fields it can serialize but drops the legs' runtime
         // state; without this the body would throw every frame, with it the body just stops until Play restarts.
         [NonSerialized] private bool _awake;
@@ -153,20 +165,18 @@ namespace MHZE.FirstPersonBody
         }
 
         /// <summary>
-        /// Shows or hides the body. A hidden body raises no steps; shown again, its feet start where the player stands.
+        /// Whether the body should show. Hidden, it moves back out of view (the Hide Profile) and disappears; shown again,
+        /// it moves back in with its feet starting where the player stands. It also hides by itself while the eyes are low
+        /// (Hide Below Eye). See <see cref="IsShown"/> for what is on screen now.
         /// </summary>
         public bool Visible
         {
             get => _visible;
-            set
-            {
-                if (_visible == value) return;
-                _visible = value;
-                if (_renderers != null)
-                    foreach (Renderer r in _renderers) if (r != null) r.enabled = value;
-                if (value) _ready = false;
-            }
+            set => _visible = value;
         }
+
+        /// <summary>True while the body is on screen in place, stepping: not hidden, not moving out or in. Hidden bodies raise no steps.</summary>
+        public bool IsShown => _rendered && !_hiding && _tuck <= 0f;
 
         private void Awake()
         {
@@ -187,6 +197,10 @@ namespace MHZE.FirstPersonBody
                 if (r is SkinnedMeshRenderer smr) smr.updateWhenOffscreen = true; // bones move far from the bind bounds
                 r.enabled = _visible;
             }
+            _rendered = _visible;
+            _hiding = !_visible;
+            _tuck = _visible ? 0f : 1f;
+            _low = false;
 
             if (!Mathf.Approximately(legScale, 1f))
                 foreach (LegBones bones in new[] { left, right })
@@ -244,6 +258,7 @@ namespace MHZE.FirstPersonBody
             LegStepProfile p = profile != null ? profile : LegStepProfile.Fallback;
 
             FollowView();
+            if (!UpdateHiding(dt)) return; // hidden: nothing to pose
             Vector3 pos = transform.position;
             Vector3 delta = pos - _lastPos;
             _lastPos = pos;
@@ -265,6 +280,58 @@ namespace MHZE.FirstPersonBody
             UpdateHips(dt);
             SolveLeg(_left, -1f);
             SolveLeg(_right, 1f);
+
+            // Moving out or in: the whole posed body, feet too, slides straight back from the player (FollowView puts it
+            // back in place next frame, before anything reads the position).
+            if (_tuckBack > 0f)
+            {
+                Vector3 back = Vector3.ProjectOnPlane(-transform.forward, Vector3.up).normalized;
+                transform.position += back * _tuckBack;
+            }
+        }
+
+        // Hides the body while it should not show (Visible off, or the eyes low), moving it back out of view first, and
+        // brings it back in. Returns false while it is hidden.
+        private bool UpdateHiding(float dt)
+        {
+            if (eye != null && hideBelowEye > 0f)
+            {
+                float eyeHeight = EyeHeight();
+                if (_standingEye > 1e-3f)
+                {
+                    float share = eyeHeight / _standingEye;
+                    if (share < hideBelowEye) _low = true;
+                    else if (share > Mathf.Max(showAboveEye, hideBelowEye)) _low = false;
+                }
+            }
+            else _low = false;
+
+            bool hide = !_visible || _low;
+            if (hide != _hiding || _tuckMotion == null)
+            {
+                _hiding = hide;
+                _tuckMotion = hideProfile != null ? hideProfile : BodyHideProfile.Fallback; // read as each motion starts
+            }
+            _tuck = Mathf.MoveTowards(_tuck, hide ? 1f : 0f, dt / Mathf.Max(0.01f, _tuckMotion.duration));
+
+            bool rendered = _tuck < 1f;
+            if (rendered != _rendered)
+            {
+                _rendered = rendered;
+                if (_renderers != null)
+                    foreach (Renderer r in _renderers) if (r != null) r.enabled = rendered;
+                if (rendered) _ready = false; // back in: the feet start where the player stands now
+            }
+            _tuckBack = rendered ? _tuckMotion.move.Evaluate(_tuck) * _tuckMotion.distance : 0f;
+            return rendered;
+        }
+
+        // The eyes' height above the player's feet; also remembers the highest seen as the standing height.
+        private float EyeHeight()
+        {
+            float eyeHeight = eye.position.y - transform.position.y;
+            if (_standingEye < 0f || eyeHeight > _standingEye) _standingEye = eyeHeight;
+            return eyeHeight;
         }
 
         // The camera may trail the eyes (smoothing) or sway (head bob). Fixed to the player, the body would slide around the
@@ -464,8 +531,7 @@ namespace MHZE.FirstPersonBody
             float crouch = 0f;
             if (eye != null)
             {
-                float eyeHeight = eye.position.y - transform.position.y;
-                if (_standingEye < 0f || eyeHeight > _standingEye) _standingEye = eyeHeight;
+                float eyeHeight = EyeHeight();
                 crouch = Mathf.Clamp(_standingEye - eyeHeight, 0f, _legReach * 0.45f);
             }
 
@@ -503,7 +569,7 @@ namespace MHZE.FirstPersonBody
 
         private void Raise(Leg leg, bool landing, float speed)
         {
-            if (!_visible) return;
+            if (!IsShown) return;
             Stepped?.Invoke(new FootStep { Hit = leg.ground, IsLeft = leg == _left, IsLanding = landing, Speed = speed });
         }
 

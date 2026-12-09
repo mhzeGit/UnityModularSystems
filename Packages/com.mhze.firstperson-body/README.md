@@ -47,8 +47,13 @@ A visible lower body for a first-person player: legs that step with foot IK, and
   ignoring the player's own colliders and anything steeper than 60 degrees. The hips sink to the lowest foot's ground.
 - In the air (no ground within 0.25 m for 0.12 s) the feet dangle under the body; touching down raises a landing step.
 - `FootBone(isLeft)` and `ToeBone(isLeft)` give the leg's foot and toe bones (read-only), for effects that follow the real feet.
-- `Stepped` (a `FootStep`: ground hit, which foot, landing or not, speed) fires when a foot lands. `Visible` hides the body
-  and its steps.
+- `Stepped` (a `FootStep`: ground hit, which foot, landing or not, speed) fires when a foot lands.
+- Hiding: setting `Visible` off moves the body back out of view, then hides it and its steps; on again, it moves back in
+  with its feet starting where the player stands. With `Eye` set it also hides by itself while the eyes are below
+  `Hide Below Eye` (0.65) of their standing height (a deep crouch or crawl, lying on the floor), and shows again above
+  `Show Above Eye` (0.75). `IsShown` is true while the body is on screen in place. The motion is a curve profile
+  (`Create > MHZE > First Person Body > Body Hide Profile`): x = time over `duration` (0.35 s), y = share of `distance`
+  (0.7 m) moved back, 0 = in place, 1 = fully back, where it disappears; showing plays it backwards. Default: ease in.
 
 ### Step profile (`LegStepProfile`)
 
