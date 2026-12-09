@@ -389,11 +389,11 @@ namespace MHZE.FirstPersonBody
             {
                 if (!leg.swinging) continue;
                 LegStepProfile p = leg.stepProfile;
-                // The planted foot keeps its spot: if it would stretch past Max Reach before this foot lands, land sooner.
+                // The planted foot keeps its spot: if the body would carry it past Max Reach behind before this foot lands, land sooner.
                 Leg other = leg == _left ? _right : _left;
                 if (_stance > 0f && !_airborne && !other.swinging && Speed > walkThreshold)
                 {
-                    float room = Mathf.Max(0f, p.maxReach - Flat(other.footPos - HomeWorld(other)));
+                    float room = Mathf.Max(0f, p.maxReach - Behind(other, _velocity / Speed));
                     float allowed = Mathf.Max(0.04f, room / Speed);
                     if ((1f - leg.swingT) * leg.swingTime > allowed) leg.swingTime = allowed / Mathf.Max(1e-3f, 1f - leg.swingT);
                 }
