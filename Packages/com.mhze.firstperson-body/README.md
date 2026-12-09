@@ -26,9 +26,15 @@ A visible lower body for a first-person player: legs that step with foot IK, and
   swings for `duration`; the left foot lifts at phase 0 and the right at 0.5 of that cycle. A lifting foot aims at where
   its rest spot under the hip will be when it lands, plus half the stance, so it lands `stepReach` ahead and lifts that
   far behind. Faster movement plants each foot for less time, never swings it faster, so a run has both feet in the air
-  at moments.
+  at moments. A swinging foot re-aims every frame at where the body will be when it lands, so speeding up, stopping or
+  turning mid-step lands right. A planted foot farther than `maxReach` from its rest spot (a fast turn, a sudden start)
+  steps at once and the rhythm restarts from it.
+- The hips sink (up to `Max Stride Drop`) so a planted foot far ahead or behind is reached with a bent knee instead of a
+  stretched leg.
 - `View` (optional, with `Eye`): the camera the player sees through. When it trails the eyes (smoothing, head bob) the
   body moves sideways with it, up to `Max View Lag`, so it does not slide around the view; height stays with the player.
+  `Look Down Shift` (curve: x = how far the view looks down, y = metres) moves the visible body back as the view looks down
+  (0.22 m straight down by default), so the cut-off chest stays out of view; where the feet step does not move.
 - Standing: a foot farther than `Idle Tolerance` from its rest spot (after turning on the spot) steps back, one at a time.
 - Ground under each foot is a downward ray between `Max Step Up` above and `Max Step Down` below the player's feet,
   ignoring the player's own colliders and anything steeper than 60 degrees. The hips sink to the lowest foot's ground.
@@ -48,7 +54,8 @@ defaults below are used). All curves share x = swing time, 0 = the foot lifts, 1
 | `lift` | y = foot height as a fraction of `liftHeight`; ends at 0 |
 | `roll` | y = sole tilt as a fraction of `rollDegrees`; +1 toes down (push off), -1 toes up (heel strike) |
 | `duration` | seconds a foot is in the air for one step, at any speed |
-| `stepReach` | farthest a planted foot gets ahead of or behind its hip (m) |
+| `stepReach` | how far ahead of its hip a foot lands, and how far behind it lifts (m) |
+| `maxReach` | a planted foot farther than this from its rest spot steps at once, off the rhythm (m) |
 | `maxStanceTime` | longest a foot stays planted while moving (s); slow walking takes shorter steps at this rhythm |
 | `idleTolerance` | standing: how far a foot may drift before it steps back |
 

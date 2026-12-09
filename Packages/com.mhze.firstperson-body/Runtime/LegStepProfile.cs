@@ -32,7 +32,10 @@ namespace MHZE.FirstPersonBody
         [Range(0f, 80f)] public float rollDegrees = 28f;
 
         [Tooltip("Farthest a planted foot gets ahead of or behind its hip while moving, metres: a foot lands this far ahead and lifts this far behind. Keep it within what the legs reach; faster movement covers it sooner, so the steps get quicker, not longer.")]
-        [Min(0.02f)] public float stepReach = 0.33f;
+        [Min(0.02f)] public float stepReach = 0.28f;
+
+        [Tooltip("Moving: a planted foot farther than this from its rest spot under the hip steps at once, whatever the rhythm (speeding up, turning fast), metres. Keep it a little above Step Reach.")]
+        [Min(0.05f)] public float maxReach = 0.4f;
 
         [Tooltip("Longest a foot stays planted while moving, seconds. Slow walking takes shorter steps at this rhythm.")]
         [Min(0.05f)] public float maxStanceTime = 0.45f;
