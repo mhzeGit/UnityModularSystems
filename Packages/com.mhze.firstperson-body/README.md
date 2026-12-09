@@ -31,7 +31,8 @@ A visible lower body for a first-person player: legs that step with foot IK, and
   far behind. Faster movement plants each foot for less time and swings it quicker. A foot never lifts while the other is
   in the air. A swinging foot re-aims every frame at where the body will be when it lands, so speeding up, stopping or
   turning mid-step lands right. A planted foot farther than `maxReach` from its rest spot (a fast turn, a sudden start)
-  steps at once and the rhythm restarts from it.
+  steps at once and the rhythm restarts from it; while the other foot is in the air it is dragged along instead, so
+  speeding up never stretches the leg.
 - The hips sink (up to `Max Stride Drop`) so a planted foot far ahead or behind is reached with a bent knee instead of a
   stretched leg.
 - `View` (optional, with `Eye`): the camera the player sees through. When it trails the eyes (smoothing, head bob) the

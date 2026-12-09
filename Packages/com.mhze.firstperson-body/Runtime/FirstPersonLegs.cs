@@ -251,7 +251,7 @@ namespace MHZE.FirstPersonBody
 
             UpdateAir(dt, verticalSpeed);
             if (!_airborne) UpdateGait(dt, p);
-            SlidePlanted(dt);
+            SlidePlanted(dt, p);
             UpdateSwings(dt);
             UpdateHips(dt);
             SolveLeg(_left, -1f);
@@ -355,15 +355,26 @@ namespace MHZE.FirstPersonBody
             }
         }
 
-        /// <summary>Planted feet slide along with the body by <see cref="_slide"/>, staying on the ground.</summary>
-        private void SlidePlanted(float dt)
+        /// <summary>
+        /// Planted feet slide along with the body by <see cref="_slide"/>, staying on the ground. While the other foot is in
+        /// the air (it cannot step yet), a planted foot is also dragged so it never gets farther than Max Reach from its rest
+        /// spot: speeding up does not stretch the leg.
+        /// </summary>
+        private void SlidePlanted(float dt, LegStepProfile p)
         {
-            if (_slide <= 0f || _airborne) return;
-            Vector3 step = _velocity.normalized * (_slide * dt);
+            if (_airborne) return;
+            Vector3 step = _slide > 0f ? _velocity.normalized * (_slide * dt) : Vector3.zero;
             foreach (Leg leg in Legs())
             {
                 if (leg.swinging) continue;
-                leg.ground = GroundAt(leg.footPos + step);
+                Vector3 foot = leg.footPos + step;
+                Leg other = leg == _left ? _right : _left;
+                Vector3 home = HomeWorld(leg);
+                Vector3 off = foot - home;
+                off.y = 0f;
+                if (other.swinging && off.magnitude > p.maxReach) foot = home + off.normalized * p.maxReach;
+                if (foot == leg.footPos) continue;
+                leg.ground = GroundAt(foot);
                 leg.footPos = leg.ground.point;
                 leg.normal = leg.ground.normal;
             }
