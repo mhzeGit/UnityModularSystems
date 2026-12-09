@@ -89,6 +89,8 @@ namespace MHZE.FirstPersonBody
         [SerializeField] private AnimationCurve lookDownShift = DefaultLookDownShift();
         [Tooltip("What the feet stand on. Colliders under this object's parent (the player) are always ignored.")]
         [SerializeField] private LayerMask groundLayers = ~0;
+        [Tooltip("Makes the legs longer than the model's: thighs and calves scale by this, shoes keep their size, and the hips rise to match. Longer legs take longer, fewer steps (raise Step Reach with them).")]
+        [Range(0.7f, 1.6f)] [SerializeField] private float legScale = 1f;
         [Tooltip("How straight the legs are when standing on flat ground; 1 = locked straight.")]
         [Range(0.8f, 1f)] [SerializeField] private float standingExtension = 0.97f;
         [Tooltip("Height of the ankle joint above the sole, metres.")]
@@ -185,6 +187,13 @@ namespace MHZE.FirstPersonBody
                 if (r is SkinnedMeshRenderer smr) smr.updateWhenOffscreen = true; // bones move far from the bind bounds
                 r.enabled = _visible;
             }
+
+            if (!Mathf.Approximately(legScale, 1f))
+                foreach (LegBones bones in new[] { left, right })
+                {
+                    bones.thigh.localScale *= legScale; // the whole leg below grows
+                    bones.foot.localScale /= legScale;  // but not the shoe
+                }
 
             _restModelPos = model.localPosition;
             _restLocalPos = transform.localPosition;
@@ -327,7 +336,7 @@ namespace MHZE.FirstPersonBody
                 // planted time and a foot lifts only while the other is down, so one foot is always on the ground.
                 float stance = Mathf.Min(2f * p.stepReach, Speed * p.maxStanceTime);
                 _stance = stance;
-                _swingTime = Mathf.Min(p.duration, stance / Speed);
+                _swingTime = Mathf.Min(p.duration, p.swingShare * stance / Speed);
                 if (_left.swinging || _right.swinging) return;
                 Vector3 dir = _velocity / Speed;
                 float bl = Behind(_left, dir), br = Behind(_right, dir);
@@ -373,14 +382,21 @@ namespace MHZE.FirstPersonBody
         }
 
         /// <summary>
-        /// Where a foot should land after <paramref name="time"/> seconds: its rest spot where the body will be then, plus half
-        /// the stance ahead, so the planted foot sweeps evenly from in front of the hip to behind it.
+        /// Where a foot should land after <paramref name="time"/> seconds: its rest spot where the body will be then, plus up to
+        /// half the stance ahead, so the planted foot sweeps from in front of the hip to behind it. It lands short of that
+        /// when the other foot is due to lift soon, so that foot lifts with this one half a swing past the hip: the steps
+        /// stay evenly spaced instead of drifting into a limp or a shuffle.
         /// </summary>
         private Vector3 LandingTarget(Leg leg, float time, float stance)
         {
             Vector3 target = HomeWorld(leg) + _velocity * time;
-            if (stance > 0f && Speed > walkThreshold) target += _velocity.normalized * (stance * 0.5f);
-            return target;
+            if (stance <= 0f || Speed <= walkThreshold) return target;
+            Vector3 dir = _velocity / Speed;
+            float lead = stance * 0.5f;
+            Leg other = leg == _left ? _right : _left;
+            if (!other.swinging)
+                lead = Mathf.Clamp(Speed * (_swingTime * 0.5f - time) + stance * 0.5f - Behind(other, dir), 0f, stance * 0.5f);
+            return target + dir * lead;
         }
 
         private void UpdateSwings(float dt)

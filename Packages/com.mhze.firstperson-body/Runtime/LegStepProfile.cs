@@ -37,6 +37,9 @@ namespace MHZE.FirstPersonBody
         [Tooltip("Moving: a planted foot is never left farther than this from its rest spot, metres: it steps at once (a fast turn), or the other foot lands sooner. Keep it a little above Step Reach.")]
         [Min(0.05f)] public float maxReach = 0.5f;
 
+        [Tooltip("Moving: a swing takes at most this share of a foot's planted time; for the rest both feet are on the ground, so it reads as a walk, not a hop. Higher = longer strides, fewer steps.")]
+        [Range(0.3f, 1f)] public float swingShare = 0.85f;
+
         [Tooltip("Longest a foot stays planted while moving, seconds. Slow walking takes shorter steps at this rhythm.")]
         [Min(0.05f)] public float maxStanceTime = 0.45f;
 

@@ -24,13 +24,16 @@ A visible lower body for a first-person player: legs that step with foot IK, and
   with the step's roll on top.
 - Walking: a planted foot never slides. It stays where it landed until the body has carried it half the stance,
   `min(2 x stepReach, speed x maxStanceTime)`, behind its rest spot under the hip (the leg stretched back), then swings to
-  half the stance ahead. The swing lasts `duration`, or less when the other foot is planted for less, and a foot lifts
-  only while the other is down, so one foot is always on the ground (no hops). The first step when starting to move
+  half the stance ahead. The swing lasts `duration`, or `swingShare` of the other foot's planted time if that is less, and
+  a foot lifts only while the other is down, so one foot is always on the ground and both are for a moment each step (a
+  walk, not a hop). A foot lands short of half the stance when the other is due to lift soon, which keeps the left and
+  right steps evenly spaced. The first step when starting to move
   goes at once. A lifting foot aims at where its rest spot will be when it lands, plus half the stance, and re-aims every
   frame, so speeding up, stopping or turning mid-step lands right. A planted foot farther than `maxReach` from its rest
   spot (a fast turn) steps at once; if the other foot is still in the air then, that swing lands sooner instead, so the
-  planted leg never stretches. The step rate follows from the reach: at 4.5 m/s with the default 0.4 m reach, about 5.6
-  steps a second.
+  planted leg never stretches. The step rate follows from the reach: steps per second = speed / ((1 + swingShare) x
+  stepReach), so longer legs (`Leg Scale`) with a longer `stepReach` take fewer steps.
+- `Leg Scale` lengthens the thighs and calves (the shoes keep their size); the hips rise to match.
 - The hips sink (up to `Max Stride Drop`) so a planted foot far ahead or behind is reached with a bent knee instead of a
   stretched leg.
 - `View` (optional, with `Eye`): the camera the player sees through. When it trails the eyes (smoothing, head bob) the
@@ -59,6 +62,7 @@ defaults below are used). All curves share x = swing time, 0 = the foot lifts, 1
 | `duration` | longest a foot is in the air for one step; faster movement swings quicker so one foot stays down |
 | `stepReach` | how far ahead of its rest spot a foot lands, and how far behind it lifts (m); longer = fewer steps |
 | `maxReach` | a planted foot is never left farther than this from its rest spot: it steps, or the other lands sooner (m) |
+| `swingShare` | a swing takes at most this share of a foot's planted time; the rest both feet are down |
 | `maxStanceTime` | longest a foot stays planted while moving (s); slow walking takes shorter steps |
 | `idleTolerance` | standing: how far a foot may drift before it steps back |
 
