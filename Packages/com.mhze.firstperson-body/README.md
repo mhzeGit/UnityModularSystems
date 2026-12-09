@@ -6,13 +6,15 @@ A visible lower body for a first-person player: legs that step with foot IK, and
 
 1. Put a rigged character model (any rest pose, no Animator needed) under an empty **Body** object, and the Body under
    the player root (the object that turns with the view's yaw). Turn the model child so the character stands upright
-   facing the Body's forward, with its hips over the Body's origin (a little behind it keeps the belly out of view).
+   facing the Body's forward, with its hips over the Body's origin (about 0.1 m behind it keeps the chest under the eyes).
 2. Add **FirstPersonLegs** to the Body and assign the model, both legs' thigh, calf, foot and toe bones, and the bones
-   to hide (e.g. the chest bone: chest, arms and head shrink to a point and only hips, belly and legs stay).
+   to hide (e.g. the neck and both collarbones: head and arms shrink to a point, so looking down shows the chest, belly
+   and legs; a separate first-person arm stays the visible arm).
 3. Add **Footsteps** with a **Footstep Surface Library** (`Create > MHZE > First Person Body`), an AudioSource routed to
    your sound effects mixer, and optionally a dust particle prefab (world space, no emission of its own: the steps emit).
 4. With the MHZE First Person Controller installed, add **FirstPersonBodyLink**: the hips follow the camera pivot down
-   when crouching and the body hides while seated (`FirstPersonSeat`). This part compiles only when that package is
+   when crouching, the body moves with the controller's smoothed camera (`View`) so it stays put in view, and the body
+   hides while seated (`FirstPersonSeat`). This part compiles only when that package is
    installed (`MHZE_FIRSTPERSON_BODY_FPC`).
 
 ## Legs (`FirstPersonLegs`)
@@ -20,9 +22,13 @@ A visible lower body for a first-person player: legs that step with foot IK, and
 - Each frame the bones are reset to the bind pose, then a two-bone IK puts each ankle over its foot point, knees bending
   forward and slightly out. The foot is laid flat on the ground normal (bind-pose toe splay kept, toes `Foot Pitch` down),
   with the step's roll on top.
-- Walking: a stride phase advances with speed; the left foot lifts at phase 0 and the right at 0.5. A lifting foot aims
-  at where its rest spot under the hip will be when it lands, plus half of what the body covers while it is planted,
-  so the stance is centred. The stride grows with speed up to `Stride Length`, then the steps get quicker instead.
+- Walking: each foot is planted while the body covers its stance, `min(2 x stepReach, speed x maxStanceTime)`, then
+  swings for `duration`; the left foot lifts at phase 0 and the right at 0.5 of that cycle. A lifting foot aims at where
+  its rest spot under the hip will be when it lands, plus half the stance, so it lands `stepReach` ahead and lifts that
+  far behind. Faster movement plants each foot for less time, never swings it faster, so a run has both feet in the air
+  at moments.
+- `View` (optional, with `Eye`): the camera the player sees through. When it trails the eyes (smoothing, head bob) the
+  body moves sideways with it, up to `Max View Lag`, so it does not slide around the view; height stays with the player.
 - Standing: a foot farther than `Idle Tolerance` from its rest spot (after turning on the spot) steps back, one at a time.
 - Ground under each foot is a downward ray between `Max Step Up` above and `Max Step Down` below the player's feet,
   ignoring the player's own colliders and anything steeper than 60 degrees. The hips sink to the lowest foot's ground.
@@ -41,8 +47,9 @@ defaults below are used). All curves share x = swing time, 0 = the foot lifts, 1
 | `travel` | y = progress from the lift point (0) to the landing point (1) |
 | `lift` | y = foot height as a fraction of `liftHeight`; ends at 0 |
 | `roll` | y = sole tilt as a fraction of `rollDegrees`; +1 toes down (push off), -1 toes up (heel strike) |
-| `duration` | seconds in the air at a slow walk; capped to `maxSwingShare` of the stride cycle when faster |
-| `strideLength`, `slowestCycle` | longest stride (m per left+right cycle) and slowest cycle (s) |
+| `duration` | seconds a foot is in the air for one step, at any speed |
+| `stepReach` | farthest a planted foot gets ahead of or behind its hip (m) |
+| `maxStanceTime` | longest a foot stays planted while moving (s); slow walking takes shorter steps at this rhythm |
 | `idleTolerance` | standing: how far a foot may drift before it steps back |
 
 The profile is read when each step starts, so edits apply from the next step, also in Play Mode.

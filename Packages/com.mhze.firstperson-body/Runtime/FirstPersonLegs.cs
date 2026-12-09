@@ -81,6 +81,12 @@ namespace MHZE.FirstPersonBody
         [SerializeField] private LegStepProfile profile;
         [Tooltip("Optional. The eyes (camera pivot). When they sink below their standing height (crouching) the hips sink with them.")]
         [SerializeField] private Transform eye;
+        [Tooltip("Optional. The camera the player sees through, when it trails the eyes (camera smoothing, head bob). The body moves sideways with it, so it stays put in view instead of sliding ahead when walking. Needs Eye.")]
+        [SerializeField] private Transform view;
+        [Tooltip("Farthest the body follows the camera away from the eyes, metres; beyond that (a cut, a teleport) it stays with the player.")]
+        [SerializeField] private float maxViewLag = 1f;
+        [Tooltip("Needs View. x: how far the view looks down, 0 = level, 1 = straight down. y: metres the body moves back, so looking straight down shows the chest and feet, not the collar under the eyes.")]
+        [SerializeField] private AnimationCurve lookDownShift = DefaultLookDownShift();
         [Tooltip("What the feet stand on. Colliders under this object's parent (the player) are always ignored.")]
         [SerializeField] private LayerMask groundLayers = ~0;
         [Tooltip("How straight the legs are when standing on flat ground; 1 = locked straight.")]
@@ -103,7 +109,7 @@ namespace MHZE.FirstPersonBody
         private static readonly RaycastHit[] Hits = new RaycastHit[16];
 
         private Renderer[] _renderers;
-        private Vector3 _restModelPos;
+        private Vector3 _restModelPos, _restLocalPos;
         private float _restHipY, _legReach, _hipY, _hipVel;
         private float _standingEye = -1f;
         private Vector3 _lastPos, _velocity;
@@ -130,6 +136,13 @@ namespace MHZE.FirstPersonBody
         {
             get => eye;
             set { eye = value; _standingEye = -1f; }
+        }
+
+        /// <summary>The camera the body keeps still in front of (see the View field). Set by a controller link; may be null.</summary>
+        public Transform View
+        {
+            get => view;
+            set => view = value;
         }
 
         /// <summary>
@@ -169,6 +182,7 @@ namespace MHZE.FirstPersonBody
             }
 
             _restModelPos = model.localPosition;
+            _restLocalPos = transform.localPosition;
             // Fast Play keeps non-serialized fields between runs: start every run clean.
             _left = new Leg(left);
             _right = new Leg(right);
@@ -214,6 +228,7 @@ namespace MHZE.FirstPersonBody
             if (dt <= 0f) return;
             LegStepProfile p = profile != null ? profile : LegStepProfile.Fallback;
 
+            FollowView();
             Vector3 pos = transform.position;
             Vector3 delta = pos - _lastPos;
             _lastPos = pos;
@@ -236,6 +251,31 @@ namespace MHZE.FirstPersonBody
             SolveLeg(_left, -1f);
             SolveLeg(_right, 1f);
         }
+
+        // The camera may trail the eyes (smoothing) or sway (head bob). Fixed to the player, the body would slide around the
+        // view by that much; moved sideways with the camera it stays put in view. Height stays with the player: the feet and
+        // hips handle steps and slopes.
+        private void FollowView()
+        {
+            Vector3 lag = Vector3.zero;
+            if (view != null && eye != null)
+            {
+                lag = view.position - eye.position;
+                lag.y = 0f;
+                if (lag.sqrMagnitude > maxViewLag * maxViewLag) lag = Vector3.zero;
+                float down = Mathf.Clamp01(-view.forward.y);
+                Vector3 back = Vector3.ProjectOnPlane(-transform.forward, Vector3.up).normalized;
+                lag += back * lookDownShift.Evaluate(down);
+            }
+            Transform parent = transform.parent;
+            transform.localPosition = _restLocalPos + (parent != null ? parent.InverseTransformVector(lag) : lag);
+        }
+
+        /// <summary>No shift until the view looks well down, then back by 0.12 m when it looks straight down.</summary>
+        public static AnimationCurve DefaultLookDownShift() => new AnimationCurve(
+            new Keyframe(0f, 0f, 0f, 0f),
+            new Keyframe(0.5f, 0f, 0f, 0f),
+            new Keyframe(1f, 0.12f, 0.36f, 0f));
 
         // ------------------------------------------------------------------ gait
 
@@ -280,10 +320,13 @@ namespace MHZE.FirstPersonBody
             bool walking = Speed > walkThreshold;
             if (walking)
             {
-                float stride = Mathf.Min(p.strideLength, Speed * p.slowestCycle);
-                _phase += Speed * dt / stride;
-                TryPhaseStep(_left, 0f, stride, p);
-                TryPhaseStep(_right, 0.5f, stride, p);
+                // Each foot: planted while the body covers its stance (a land-ahead to lift-behind sweep), then one swing.
+                // Faster movement shortens the planted time, never the swing, so a run gets airborne moments.
+                float stance = Mathf.Min(2f * p.stepReach, Speed * p.maxStanceTime);
+                float cycle = stance / Speed + p.duration;
+                _phase += dt / cycle;
+                TryPhaseStep(_left, 0f, stance, p);
+                TryPhaseStep(_right, 0.5f, stance, p);
             }
             else if (!_left.swinging && !_right.swinging)
             {
@@ -295,23 +338,21 @@ namespace MHZE.FirstPersonBody
             }
         }
 
-        private void TryPhaseStep(Leg leg, float offset, float stride, LegStepProfile p)
+        private void TryPhaseStep(Leg leg, float offset, float stance, LegStepProfile p)
         {
             int index = Mathf.FloorToInt(_phase + offset);
             if (index == leg.phaseIndex) return;
             leg.phaseIndex = index;
-            if (!leg.swinging) BeginStep(leg, stride, p);
+            if (!leg.swinging) BeginStep(leg, stance, p);
         }
 
-        /// <summary>Lifts a foot toward where its rest spot will be when it lands; stride 0 = a standing step.</summary>
-        private void BeginStep(Leg leg, float stride, LegStepProfile p)
+        /// <summary>Lifts a foot toward where its rest spot will be when it lands; stance 0 = a standing step.</summary>
+        private void BeginStep(Leg leg, float stance, LegStepProfile p)
         {
-            bool walking = stride > 0f;
-            float time = walking ? Mathf.Min(p.duration, p.maxSwingShare * stride / Speed) : p.duration;
-
+            float time = p.duration;
             Vector3 target = transform.position + _velocity * time + transform.rotation * leg.homeLocal;
-            // Land ahead of the hip by half the distance the body covers while the foot is planted, so the stance is centred.
-            if (walking) target += _velocity.normalized * Mathf.Max(0f, (stride - Speed * time) * 0.5f);
+            // Land ahead of the hip by half the stance, so the planted foot sweeps evenly from in front to behind.
+            if (stance > 0f) target += _velocity.normalized * (stance * 0.5f);
 
             RaycastHit hit = GroundAt(target);
 

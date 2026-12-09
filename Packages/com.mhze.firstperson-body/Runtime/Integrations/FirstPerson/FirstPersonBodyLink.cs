@@ -7,7 +7,8 @@ namespace MHZE.FirstPersonBody
 
     /// <summary>
     /// Connects <see cref="FirstPersonLegs"/> to the MHZE First Person Controller it sits under: the hips follow the
-    /// controller's camera pivot down when crouching, and the body is hidden while the player sits on a
+    /// controller's camera pivot down when crouching, the body moves with the controller's smoothed camera so it stays put
+    /// in view, and the body is hidden while the player sits on a
     /// <see cref="FirstPersonSeat"/> (standing legs would poke through the chair).
     /// </summary>
     [RequireComponent(typeof(FirstPersonLegs))]
@@ -31,6 +32,8 @@ namespace MHZE.FirstPersonBody
             if (cameraPivot == null && controller.PlayerCamera != null && controller.PlayerCamera.transform.IsChildOf(controller.transform))
                 cameraPivot = controller.PlayerCamera.transform.parent;
             if (cameraPivot != null) _legs.Eye = cameraPivot;
+            // The controller smooths its camera after the pivot: the body keeps still in that camera's view.
+            if (_legs.View == null && controller.PlayerCamera != null) _legs.View = controller.PlayerCamera.transform;
             _seat = controller.GetComponent<FirstPersonSeat>();
         }
 

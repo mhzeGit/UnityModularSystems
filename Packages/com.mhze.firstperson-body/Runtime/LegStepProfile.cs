@@ -13,7 +13,7 @@ namespace MHZE.FirstPersonBody
     [CreateAssetMenu(menuName = "MHZE/First Person Body/Leg Step Profile", fileName = "LegStepProfile")]
     public sealed class LegStepProfile : ScriptableObject
     {
-        [Tooltip("Seconds a foot is in the air for one step at a slow walk. Faster movement shortens it so the swing never takes more than Max Swing Share of the stride.")]
+        [Tooltip("Seconds a foot is in the air for one step. Faster movement keeps this and plants each foot for less time, so a run has moments with both feet in the air.")]
         [Min(0.05f)] public float duration = 0.34f;
 
         [Tooltip("x: swing time 0..1. y: progress from the lift point (0) to the landing point (1). Above 1 overshoots then settles.")]
@@ -31,14 +31,11 @@ namespace MHZE.FirstPersonBody
         [Tooltip("Sole tilt in degrees at roll curve y = 1.")]
         [Range(0f, 80f)] public float rollDegrees = 28f;
 
-        [Tooltip("Longest stride in metres: how far the body moves while one foot does a full cycle (one left and one right step). Faster than that and the feet step more often instead of farther; keep it within what the legs reach.")]
-        [Min(0.1f)] public float strideLength = 1.2f;
+        [Tooltip("Farthest a planted foot gets ahead of or behind its hip while moving, metres: a foot lands this far ahead and lifts this far behind. Keep it within what the legs reach; faster movement covers it sooner, so the steps get quicker, not longer.")]
+        [Min(0.02f)] public float stepReach = 0.33f;
 
-        [Tooltip("Slowest stride cycle in seconds (one left and one right step) when walking slowly; slow walking takes shorter strides at this rhythm.")]
-        [Min(0.1f)] public float slowestCycle = 0.95f;
-
-        [Tooltip("Most of a stride cycle one foot may spend in the air (0..0.5). The rest of the time it is planted.")]
-        [Range(0.1f, 0.5f)] public float maxSwingShare = 0.42f;
+        [Tooltip("Longest a foot stays planted while moving, seconds. Slow walking takes shorter steps at this rhythm.")]
+        [Min(0.05f)] public float maxStanceTime = 0.45f;
 
         [Tooltip("Standing still: a foot farther than this (metres) from its rest spot under the hip steps back to it, e.g. after turning on the spot.")]
         [Min(0.01f)] public float idleTolerance = 0.16f;
