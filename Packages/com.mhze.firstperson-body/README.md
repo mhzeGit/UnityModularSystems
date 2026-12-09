@@ -27,6 +27,7 @@ A visible lower body for a first-person player: legs that step with foot IK, and
 - Ground under each foot is a downward ray between `Max Step Up` above and `Max Step Down` below the player's feet,
   ignoring the player's own colliders and anything steeper than 60 degrees. The hips sink to the lowest foot's ground.
 - In the air (no ground within 0.25 m for 0.12 s) the feet dangle under the body; touching down raises a landing step.
+- `FootBone(isLeft)` and `ToeBone(isLeft)` give the leg's foot and toe bones (read-only), for effects that follow the real feet.
 - `Stepped` (a `FootStep`: ground hit, which foot, landing or not, speed) fires when a foot lands. `Visible` hides the body
   and its steps.
 

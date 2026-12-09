@@ -119,6 +119,12 @@ namespace MHZE.FirstPersonBody
         /// <summary>False while the body is off the ground (jumping, falling).</summary>
         public bool IsGrounded => !_airborne;
 
+        /// <summary>The foot (ankle) bone of one leg, read-only: for effects that follow the real feet.</summary>
+        public Transform FootBone(bool isLeft) => (isLeft ? left : right).foot;
+
+        /// <summary>The toe joint of one leg, read-only; may be null.</summary>
+        public Transform ToeBone(bool isLeft) => (isLeft ? left : right).toe;
+
         /// <summary>The eyes the hips follow down when crouching. Set by a controller link; may be null.</summary>
         public Transform Eye
         {
