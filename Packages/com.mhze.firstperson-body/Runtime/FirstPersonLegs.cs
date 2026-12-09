@@ -115,7 +115,7 @@ namespace MHZE.FirstPersonBody
         private float _restHipY, _legReach, _hipY, _hipVel;
         private float _standingEye = -1f;
         private Vector3 _lastPos, _velocity;
-        private float _phase, _airTime, _fallSpeed, _stance, _swingTime, _lookBack;
+        private float _phase, _airTime, _fallSpeed, _stance, _swingTime, _slide, _lookBack;
         private bool _ready, _airborne, _visible = true;
         // A script reload during Play (editor only) keeps the private fields it can serialize but drops the legs' runtime
         // state; without this the body would throw every frame, with it the body just stops until Play restarts.
@@ -251,6 +251,7 @@ namespace MHZE.FirstPersonBody
 
             UpdateAir(dt, verticalSpeed);
             if (!_airborne) UpdateGait(dt, p);
+            SlidePlanted(dt);
             UpdateSwings(dt);
             UpdateHips(dt);
             SolveLeg(_left, -1f);
@@ -324,12 +325,15 @@ namespace MHZE.FirstPersonBody
             bool walking = Speed > walkThreshold;
             if (walking)
             {
-                // Each foot: planted while the body covers its stance (a land-ahead to lift-behind sweep), then one swing.
-                // A swing never outlasts the other foot's planted time: one foot is always down (no hopping).
-                float stance = Mathf.Min(2f * p.stepReach, Speed * p.maxStanceTime);
+                // Each foot: planted for its stance (a land-ahead to lift-behind sweep), then one swing, at the profile's
+                // cadence. A swing never outlasts the other foot's planted time: one foot is always down (no hopping).
+                float cycle = 2f / Mathf.Max(0.2f, p.cadence.Evaluate(Speed));
+                _swingTime = Mathf.Min(p.duration, cycle * 0.5f);
+                float stanceTime = cycle - _swingTime;
+                float stance = Mathf.Min(2f * p.stepReach, Speed * stanceTime);
                 _stance = stance;
-                _swingTime = Mathf.Min(p.duration, stance / Speed);
-                float cycle = stance / Speed + _swingTime;
+                // The legs cover only the stance; the planted foot slides along with the body for the rest of the stride.
+                _slide = Mathf.Max(0f, Speed - stance / stanceTime);
                 _phase += dt / cycle;
                 // A planted foot left too far from its rest spot (speeding up, turning fast) steps now, and the rhythm
                 // restarts from that step instead of letting the leg stretch until its turn comes. Never while the other
@@ -338,14 +342,30 @@ namespace MHZE.FirstPersonBody
                 TryPhaseStep(_left, _right, 0f, stance, p);
                 TryPhaseStep(_right, _left, 0.5f, stance, p);
             }
-            else if (!_left.swinging && !_right.swinging)
+            else
             {
+                _slide = 0f;
+                if (_left.swinging || _right.swinging) return;
                 _stance = 0f;
                 // Standing: tidy the foot that is farthest from its rest spot, one at a time.
                 float dl = Flat(_left.footPos - HomeWorld(_left));
                 float dr = Flat(_right.footPos - HomeWorld(_right));
                 Leg far = dl >= dr ? _left : _right;
                 if (Mathf.Max(dl, dr) > p.idleTolerance) BeginStep(far, 0f, p.duration, p);
+            }
+        }
+
+        /// <summary>Planted feet slide along with the body by <see cref="_slide"/>, staying on the ground.</summary>
+        private void SlidePlanted(float dt)
+        {
+            if (_slide <= 0f || _airborne) return;
+            Vector3 step = _velocity.normalized * (_slide * dt);
+            foreach (Leg leg in Legs())
+            {
+                if (leg.swinging) continue;
+                leg.ground = GroundAt(leg.footPos + step);
+                leg.footPos = leg.ground.point;
+                leg.normal = leg.ground.normal;
             }
         }
 

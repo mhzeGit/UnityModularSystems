@@ -31,17 +31,24 @@ namespace MHZE.FirstPersonBody
         [Tooltip("Sole tilt in degrees at roll curve y = 1.")]
         [Range(0f, 80f)] public float rollDegrees = 28f;
 
-        [Tooltip("Farthest a planted foot gets ahead of or behind its hip while moving, metres: a foot lands this far ahead and lifts this far behind. Keep it within what the legs reach; faster movement covers it sooner, so the steps get quicker, not longer.")]
+        [Tooltip("Farthest a planted foot gets ahead of or behind its hip while moving, metres: a foot lands this far ahead and lifts this far behind. Keep it within what the legs reach: where Cadence asks for longer strides than this, the planted foot slides along with the body.")]
         [Min(0.02f)] public float stepReach = 0.28f;
 
         [Tooltip("Moving: a planted foot farther than this from its rest spot under the hip steps at once, whatever the rhythm (speeding up, turning fast), metres. Keep it a little above Step Reach.")]
         [Min(0.05f)] public float maxReach = 0.4f;
 
-        [Tooltip("Longest a foot stays planted while moving, seconds. Slow walking takes shorter steps at this rhythm.")]
-        [Min(0.05f)] public float maxStanceTime = 0.45f;
+        [Tooltip("x: movement speed, m/s. y: steps per second (both feet). Fewer steps than the speed needs at Step Reach make the planted foot slide along with the body, so the legs never stretch.")]
+        public AnimationCurve cadence = DefaultCadence();
 
         [Tooltip("Standing still: a foot farther than this (metres) from its rest spot under the hip steps back to it, e.g. after turning on the spot.")]
         [Min(0.01f)] public float idleTolerance = 0.16f;
+
+        /// <summary>About 1.8 steps a second walking slowly, 2.6 at a 4.5 m/s jog, 3.2 at a 7.5 m/s run.</summary>
+        public static AnimationCurve DefaultCadence() => new AnimationCurve(
+            new Keyframe(0f, 1.6f, 0f, 0.2f),
+            new Keyframe(1.5f, 1.9f, 0.22f, 0.22f),
+            new Keyframe(4.5f, 2.6f, 0.21f, 0.21f),
+            new Keyframe(7.5f, 3.2f, 0.18f, 0.18f));
 
         /// <summary>Ease in and out from the lift point to the landing point.</summary>
         public static AnimationCurve DefaultTravel() => new AnimationCurve(
