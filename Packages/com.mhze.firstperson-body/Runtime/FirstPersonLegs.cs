@@ -78,6 +78,8 @@ namespace MHZE.FirstPersonBody
         [SerializeField] private LegBones right = new LegBones();
         [Tooltip("Bones shrunk to nothing to hide that part of the model; a chest bone hides the chest, arms and head with it.")]
         [SerializeField] private Transform[] hiddenBones = new Transform[0];
+        [Tooltip("Bones also shrunk to nothing while climbing, e.g. the lowest spine bone: the torso leaning in toward the wall would block the view up and ahead; the hips and legs stay.")]
+        [SerializeField] private Transform[] climbHiddenBones = new Transform[0];
 
         [Header("Gait")]
         [Tooltip("Step timing and shape. Empty uses the defaults.")]
@@ -241,6 +243,11 @@ namespace MHZE.FirstPersonBody
                     bones.foot.localScale /= legScale;  // but not the shoe
                 }
 
+            _climbBoneScales = new Vector3[climbHiddenBones.Length];
+            for (int i = 0; i < climbHiddenBones.Length; i++)
+                if (climbHiddenBones[i] != null) _climbBoneScales[i] = climbHiddenBones[i].localScale;
+            _torsoClipped = false;
+
             _restModelPos = model.localPosition;
             _restLocalPos = transform.localPosition;
             // Fast Play keeps non-serialized fields between runs: start every run clean.
@@ -309,6 +316,7 @@ namespace MHZE.FirstPersonBody
             Speed = _velocity.magnitude;
 
             UpdateAir(dt, delta, p);
+            ClipTorso(_climbing);
             if (!_airborne) UpdateGait(dt, p);
             UpdateSwings(dt);
             UpdateHips(dt);
@@ -829,6 +837,19 @@ namespace MHZE.FirstPersonBody
 
         private Leg _left, _right;
         private Leg[] _legs;
+        private Vector3[] _climbBoneScales;
+        private bool _torsoClipped;
+
+        // Climbing: shrinks the Climb Hidden Bones (the torso) to nothing, and gives them back their size after.
+        private void ClipTorso(bool clip)
+        {
+            if (clip == _torsoClipped || _climbBoneScales == null) return;
+            _torsoClipped = clip;
+            for (int i = 0; i < climbHiddenBones.Length; i++)
+                if (climbHiddenBones[i] != null) climbHiddenBones[i].localScale = clip ? Vector3.one * 1e-4f : _climbBoneScales[i];
+        }
+
+        private void OnDisable() => ClipTorso(false);
         private Leg[] Legs() => _legs;
 
         /// <summary>

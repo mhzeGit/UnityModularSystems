@@ -54,7 +54,8 @@ A visible lower body for a first-person player: legs that step with foot IK, and
   height (from `holdBelow` under to `holdSearch` over it; the rest height is low, under the hips, below the hands), else presses its toes against the wall there; the knees point at
   the wall. A wall farther than `wallGap` from the hips makes them lean in toward it (up to `maxLean`), so the feet reach. Climbing ends when the wall is gone (over the top), the body falls
   faster than `letGoSpeed`, or it touches ground. Nothing to call: any script that holds the player still in front of a
-  wall (a ladder, a climbing wall) gets it. `IsClimbing` tells.
+  wall (a ladder, a climbing wall) gets it. `IsClimbing` tells. While climbing, the bones in `Climb Hidden Bones` (e.g. the lowest spine
+  bone) shrink to nothing, so the torso leaning in toward the wall does not block the view; the hips and legs stay.
 - `FootBone(isLeft)` and `ToeBone(isLeft)` give the leg's foot and toe bones (read-only), for effects that follow the real feet.
 - `Stepped` (a `FootStep`: ground hit, which foot, landing or not, speed) fires when a foot lands.
 - Hiding: setting `Visible` off moves the body back out of view, then hides it and its steps; on again, it moves back in
