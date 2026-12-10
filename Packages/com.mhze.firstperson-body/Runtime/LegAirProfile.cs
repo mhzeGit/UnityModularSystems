@@ -70,22 +70,22 @@ namespace MHZE.FirstPersonBody
         [Min(0.1f)] public float wallReach = 1.5f;
 
         [Tooltip("Climbing, the hips lean in toward the wall until they are this far from it (measured at hip height from the player's centre), metres, so the feet reach a wall the player hangs far from.")]
-        [Min(0f)] public float wallGap = 0.6f;
+        [Min(0f)] public float wallGap = 0.45f;
 
         [Tooltip("Farthest the hips lean in toward the wall, metres.")]
-        [Min(0f)] public float maxLean = 0.4f;
+        [Min(0f)] public float maxLean = 0.5f;
 
-        [Tooltip("Rest height of a foot on the wall above the player's feet, metres.")]
-        public float footHeight = 0.55f;
+        [Tooltip("Rest height of a foot on the wall above the player's feet, metres. Keep it low, under the hips: the hands grip about 1 m above the feet.")]
+        public float footHeight = 0.15f;
 
         [Tooltip("A foot on the wall steps once the body has carried it this far below its rest height, metres, or at once when the leg can no longer reach it (and, climbing down, once it is this far above Hold Search).")]
         [Min(0.05f)] public float stepReach = 0.3f;
 
-        [Tooltip("How far above a foot's rest height to look for a rung or ledge top to stand on, metres; the highest found is used. None found: the toes press on the wall at the rest height.")]
-        [Min(0f)] public float holdSearch = 0.35f;
+        [Tooltip("How far above a foot's rest height to look for a rung or ledge top to stand on, metres; the one nearest the rest height is used. None found: the toes press on the wall at the rest height.")]
+        [Min(0f)] public float holdSearch = 0.5f;
 
         [Tooltip("How far below a foot's rest height to look for a rung or ledge top, metres. Keep it small: a hold low under the body is soon out of reach.")]
-        [Min(0f)] public float holdBelow = 0.3f;
+        [Min(0f)] public float holdBelow = 0.15f;
 
         [Tooltip("Seconds one climbing step takes. Its travel, lift (out from the wall) and roll curves are the Leg Step Profile's.")]
         [Min(0.05f)] public float stepTime = 0.28f;

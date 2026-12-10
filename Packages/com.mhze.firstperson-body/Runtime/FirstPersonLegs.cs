@@ -498,8 +498,8 @@ namespace MHZE.FirstPersonBody
         }
 
         // On a wall: each foot stays on its hold while the body climbs past it, and steps (one at a time) once it is Step
-        // Reach below its rest height or out of the leg's reach below it (or far above it, climbing down), to the highest
-        // rung or ledge top near its rest height, or with its toes against the wall.
+        // Reach below its rest height or out of the leg's reach below it (or far above it, climbing down), to the rung or
+        // ledge top nearest its rest height, or with its toes against the wall.
         private void UpdateClimb(LegStepProfile p)
         {
             if (_left.swinging || _right.swinging) return;
@@ -543,9 +543,9 @@ namespace MHZE.FirstPersonBody
 
         private static readonly float[] HoldDepths = { -0.04f, 0.06f, -0.14f };
 
-        // Where a foot goes on the wall in front of its rest spot: on the highest rung or ledge top from Hold Below under to
-        // Hold Search over its rest height, standing on the ball of the foot (the highest lasts longest as the body climbs);
-        // else at that height with the toes against the wall.
+        // Where a foot goes on the wall in front of its rest spot: on the rung or ledge top nearest its rest height, from
+        // Hold Below under to Hold Search over it, standing on the ball of the foot; else at that height with the toes
+        // against the wall. The rest height is low, under the hips, well below where the hands grip.
         private bool Foothold(Leg leg, out RaycastHit hold, out Vector3 at)
         {
             at = default;
@@ -558,7 +558,7 @@ namespace MHZE.FirstPersonBody
             {
                 Vector3 origin = hold.point + into * depth + Vector3.up * _air.holdSearch;
                 if (!Cast(origin, Vector3.down, _air.holdSearch + _air.holdBelow, true, out RaycastHit t)) continue;
-                if (found && t.point.y <= top.point.y) continue;
+                if (found && Mathf.Abs(t.point.y - rest.y) >= Mathf.Abs(top.point.y - rest.y)) continue;
                 found = true;
                 top = t;
             }
