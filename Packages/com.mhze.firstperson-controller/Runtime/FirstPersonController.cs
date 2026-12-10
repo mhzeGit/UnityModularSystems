@@ -175,6 +175,12 @@ namespace MHZE.FirstPersonController
         /// </summary>
         public float CameraRoll { get; set; }
 
+        /// <summary>
+        /// Scales the walk, run and crouch speed (1 = unchanged, 0 = no walking), for sticky or heavy ground. The
+        /// controller's acceleration still applies, so a change eases in. Set it back to 1 afterwards.
+        /// </summary>
+        public float SpeedMultiplier { get; set; } = 1f;
+
         public event Action<FPCState> OnStateChanged;
         public event Action OnCrouchStarted;
         public event Action OnCrouchEnded;
@@ -453,6 +459,7 @@ namespace MHZE.FirstPersonController
             input.Poll();
             if (!held)
             {
+                movement.SpeedMultiplier = SpeedMultiplier;
                 movement.Update(input, Time.deltaTime);
                 forceMove.Update(Time.deltaTime);
             }

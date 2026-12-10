@@ -23,6 +23,8 @@ releasing crouch under a low ceiling keeps the player crouched until the capsule
 - `EnableControls` / `DisableControls` switch every input off or on (looking too).
 - `EnableMove`, `EnableRun`, `EnableJump`, `EnableCrouch`, `EnableLook` switch one input.
 - `CameraHeightOffset` raises or lowers the eyes (metres, negative lowers).
+- `SpeedMultiplier` scales walk, run and crouch speed (1 = unchanged), for sticky or heavy ground; the
+  acceleration still applies, so a change eases in. Set it back to 1 afterwards.
 
 ## Soft camera lock
 
