@@ -48,10 +48,11 @@ A visible lower body for a first-person player: legs that step with foot IK, and
 - In the air (no ground within 0.25 m for 0.12 s) the legs take the air pose of the `Air Profile` (`LegAirProfile`, below);
   touching down raises a landing step and the knees give (a hip dip that grows with the fall speed).
 - Climbing: off the ground and hanging still (`climbAfter`, 0.2 s) with a wall within `wallReach` in front of the hips, the
-  feet go onto the wall: each foot stays on its hold while the body climbs past it and steps once it is `stepReach` from
-  its rest height (`footHeight` above the player's feet), one foot at a time, lifting out from the wall. A foot stands with
-  the ball of the foot on the nearest rung or ledge top within `holdSearch` of its rest height, else presses its toes
-  against the wall there; the knees point at the wall. Climbing ends when the wall is gone (over the top), the body falls
+  feet go onto the wall: each foot stays on its hold while the body climbs past it and steps once it is `stepReach` below
+  its rest height (`footHeight` above the player's feet) or the leg can no longer reach it (a long pull), one foot at a
+  time, lifting out from the wall. A foot stands with the ball of the foot on the highest rung or ledge top from
+  `holdBelow` under to `holdSearch` over its rest height, else presses its toes against the wall there; the knees point at
+  the wall. A wall farther than `wallGap` from the hips makes them lean in toward it (up to `maxLean`), so the feet reach. Climbing ends when the wall is gone (over the top), the body falls
   faster than `letGoSpeed`, or it touches ground. Nothing to call: any script that holds the player still in front of a
   wall (a ladder, a climbing wall) gets it. `IsClimbing` tells.
 - `FootBone(isLeft)` and `ToeBone(isLeft)` give the leg's foot and toe bones (read-only), for effects that follow the real feet.
@@ -79,7 +80,8 @@ A visible lower body for a first-person player: legs that step with foot IK, and
   forward foot lifts).
 - Landing: `landDip` (x = time over `landTime` 0.35 s, y = share of the dip) with the dip `dipPerSpeed` x fall speed, at
   most `maxLandDip` (0.15 m).
-- Climbing (above): `climbAfter`, `wallReach`, `footHeight`, `stepReach`, `holdSearch`, `stepTime` (0.28 s; the step's
+- Climbing (above): `climbAfter`, `wallReach` (1.5 m), `wallGap` (0.6 m), `maxLean` (0.4 m), `footHeight` (0.55 m),
+  `stepReach` (0.3 m), `holdSearch` (0.35 m), `holdBelow` (0.3 m), `stepTime` (0.28 s; the step's
   travel, lift and roll curves are the Step Profile's, the lift out from the wall), `letGoSpeed`.
 
 ### Step profile (`LegStepProfile`)

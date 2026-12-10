@@ -135,7 +135,7 @@ namespace MHZE.FirstPersonBody
         // Off the ground: _air is the profile read when the jump, fall or climb started.
         private LegAirProfile _air;
         private bool _climbing;
-        private float _vSpeed, _hangTime, _airClock, _fallTime, _landT = float.MaxValue, _landDip;
+        private float _vSpeed, _hangTime, _airClock, _fallTime, _landT = float.MaxValue, _landDip, _lean, _leanTarget;
         private Vector3 _wallNormal = Vector3.back;
         private Leg _lastStepped;
         // Hiding: _tuck is the time along the hide motion, 0 = shown in place, 1 = moved back and hidden.
@@ -308,7 +308,7 @@ namespace MHZE.FirstPersonBody
             _velocity = Vector3.Lerp(_velocity, velocity, 1f - Mathf.Exp(-12f * dt));
             Speed = _velocity.magnitude;
 
-            UpdateAir(dt, verticalSpeed, p);
+            UpdateAir(dt, delta, p);
             if (!_airborne) UpdateGait(dt, p);
             UpdateSwings(dt);
             UpdateHips(dt);
@@ -397,8 +397,9 @@ namespace MHZE.FirstPersonBody
 
         // ------------------------------------------------------------------ off the ground
 
-        private void UpdateAir(float dt, float verticalSpeed, LegStepProfile p)
+        private void UpdateAir(float dt, Vector3 delta, LegStepProfile p)
         {
+            float verticalSpeed = delta.y / dt;
             bool grounded = Probe(transform.position, 0.3f, 0.25f, out _);
             _airTime = grounded ? 0f : _airTime + dt;
             _vSpeed = Mathf.Lerp(_vSpeed, verticalSpeed, 1f - Mathf.Exp(-10f * dt));
@@ -428,6 +429,7 @@ namespace MHZE.FirstPersonBody
             // Climbing: off the ground, hanging still in front of a wall (physics never holds a body still in the air: a
             // script does, on a ladder or a climbing wall). It lasts while the wall is there and the body is not falling.
             bool wall = FindWall(out RaycastHit wallHit);
+            _leanTarget = 0f;
             if (_climbing && (!wall || -_vSpeed > _air.letGoSpeed)) LetGo();
             else if (!_climbing)
             {
@@ -445,12 +447,13 @@ namespace MHZE.FirstPersonBody
                 n.y = 0f;
                 if (n.sqrMagnitude > 1e-4f) _wallNormal = n.normalized;
                 _fallSpeed = 0f; // going over the top is a step, not a landing from the height climbed
+                _leanTarget = Mathf.Clamp(wallHit.distance - _air.wallGap, 0f, _air.maxLean);
                 UpdateClimb(p);
             }
             else
             {
                 _fallSpeed = Mathf.Max(_fallSpeed, -verticalSpeed);
-                AirPose(dt);
+                AirPose(dt, delta);
             }
         }
 
@@ -468,7 +471,7 @@ namespace MHZE.FirstPersonBody
 
         // In the air: knees up while rising, legs down for the ground while falling, the push-off foot trailing; a long fall
         // pedals. The feet ease into the pose, so it never pops.
-        private void AirPose(float dt)
+        private void AirPose(float dt, Vector3 delta)
         {
             LegAirProfile a = _air;
             _airClock += dt;
@@ -487,7 +490,7 @@ namespace MHZE.FirstPersonBody
                                 + tuck * a.tuckForward;
                 float up = tuck * a.tuckHeight + Mathf.Max(0f, side * pedal) * a.pedalDistance * 0.5f;
                 Vector3 target = HomeWorld(leg) + ahead * forward + Vector3.up * (up + 0.05f) - _velocity * a.trail;
-                leg.footPos = Vector3.Lerp(leg.footPos, target, k);
+                leg.footPos = Vector3.Lerp(leg.footPos + delta, target, k); // carried with the body, then eased into the pose
                 leg.normal = Vector3.Slerp(leg.normal, Vector3.up, k);
                 leg.yaw = Quaternion.Slerp(leg.yaw, transform.rotation, k);
                 leg.roll = Mathf.Lerp(leg.roll, a.toePoint, k);
@@ -495,7 +498,8 @@ namespace MHZE.FirstPersonBody
         }
 
         // On a wall: each foot stays on its hold while the body climbs past it, and steps (one at a time) once it is Step
-        // Reach from its rest height, to a rung or ledge top near that height, or with its toes against the wall.
+        // Reach below its rest height or out of the leg's reach below it (or far above it, climbing down), to the highest
+        // rung or ledge top near its rest height, or with its toes against the wall.
         private void UpdateClimb(LegStepProfile p)
         {
             if (_left.swinging || _right.swinging) return;
@@ -506,8 +510,14 @@ namespace MHZE.FirstPersonBody
             {
                 Vector3 rest = ClimbRest(leg);
                 float need = leg.onWall
-                    ? Mathf.Max(Mathf.Abs(leg.footPos.y - rest.y), Mathf.Abs(Vector3.Dot(leg.footPos - rest, wallRight))) - _air.stepReach
+                    ? Mathf.Max(rest.y - _air.stepReach - leg.footPos.y,                          // left below by the climb
+                                leg.footPos.y - (rest.y + _air.holdSearch + _air.stepReach),      // far above (climbing down)
+                                Mathf.Abs(Vector3.Dot(leg.footPos - rest, wallRight)) - _air.stepReach)
                     : 1f + rest.y - leg.footPos.y; // not on the wall yet: the lower foot first
+                // A hold the body has climbed away from (a long pull): the leg cannot reach it, so the foot moves now.
+                if (leg.onWall && leg.footPos.y < rest.y
+                    && Vector3.Distance(leg.footPos + Vector3.up * ankleHeight, leg.thigh.position) > leg.upper + leg.lower)
+                    need = Mathf.Max(need, 0.5f + rest.y - leg.footPos.y);
                 if (need > worst)
                 {
                     worst = need;
@@ -533,26 +543,26 @@ namespace MHZE.FirstPersonBody
 
         private static readonly float[] HoldDepths = { -0.04f, 0.06f, -0.14f };
 
-        // Where a foot goes on the wall in front of its rest spot: on the nearest rung or ledge top within Hold Search of
-        // its rest height, standing on the ball of the foot; else at its rest height with the toes against the wall.
+        // Where a foot goes on the wall in front of its rest spot: on the highest rung or ledge top from Hold Below under to
+        // Hold Search over its rest height, standing on the ball of the foot (the highest lasts longest as the body climbs);
+        // else at that height with the toes against the wall.
         private bool Foothold(Leg leg, out RaycastHit hold, out Vector3 at)
         {
             at = default;
             Vector3 rest = ClimbRest(leg), into = -_wallNormal;
             if (!Cast(rest, into, _air.wallReach, false, out hold)) return false;
 
-            float best = float.MaxValue;
+            bool found = false;
             RaycastHit top = default;
             foreach (float depth in HoldDepths)
             {
                 Vector3 origin = hold.point + into * depth + Vector3.up * _air.holdSearch;
-                if (!Cast(origin, Vector3.down, 2f * _air.holdSearch, true, out RaycastHit t)) continue;
-                float off = Mathf.Abs(t.point.y - rest.y);
-                if (off >= best) continue;
-                best = off;
+                if (!Cast(origin, Vector3.down, _air.holdSearch + _air.holdBelow, true, out RaycastHit t)) continue;
+                if (found && t.point.y <= top.point.y) continue;
+                found = true;
                 top = t;
             }
-            if (best < float.MaxValue)
+            if (found)
             {
                 hold = top;
                 at = top.point - into * (leg.toeReach * 0.8f);
@@ -714,7 +724,10 @@ namespace MHZE.FirstPersonBody
             float dip = _air != null && _landT < _air.landTime ? _landDip * _air.landDip.Evaluate(_landT / _air.landTime) : 0f;
             float hip = Mathf.Min(_legReach + lowest, reachCap) - crouch - dip;
             _hipY = Mathf.SmoothDamp(_hipY, hip, ref _hipVel, 0.08f, Mathf.Infinity, dt);
-            model.localPosition = _restModelPos + Vector3.up * (_hipY - _restHipY) + Vector3.back * _lookBack;
+            // Climbing a wall farther than the legs reach: the hips lean in toward it.
+            _lean = Mathf.Lerp(_lean, _climbing ? _leanTarget : 0f, 1f - Mathf.Exp(-8f * dt));
+            Vector3 lean = _lean > 1e-4f ? transform.InverseTransformDirection(-_wallNormal) * _lean : Vector3.zero;
+            model.localPosition = _restModelPos + Vector3.up * (_hipY - _restHipY) + Vector3.back * _lookBack + lean;
         }
 
         private void SnapFeet()
