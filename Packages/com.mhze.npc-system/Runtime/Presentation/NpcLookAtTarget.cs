@@ -113,7 +113,8 @@ namespace ModularNPC
         [NonSerialized] private bool _looking;
         [NonSerialized] private float _headWeight = 1f;
         [NonSerialized] private float _eyeWeight = 1f;
-        [NonSerialized] private Quaternion _lastWrittenRotation;
+        [NonSerialized] private Quaternion _lastWrittenLocalRotation;
+        [NonSerialized] private Quaternion _animatedLocalRotation;
         [NonSerialized] private bool _hasLastWritten;
         [NonSerialized] private NpcCommandHandle _bodyTurn = NpcCommandHandle.Invalid;
 
@@ -259,8 +260,6 @@ namespace ModularNPC
             TickBodyTurn();
 
             Transform parent = bone.parent;
-            // A partial head weight blends from this frame's animated pose. When nothing animated the
-            // bone since our last write, blend from the rest pose instead, or the weight would creep to 1.
             Quaternion restWorldRotation = parent != null ? parent.rotation * _restLocalRotation : _restLocalRotation;
             // The face frame's up at rest. A plain head bone uses its parent's up (a neck that stands
             // upright); a bone with a face offset uses the top of its own head at rest, because the
@@ -269,9 +268,16 @@ namespace ModularNPC
             Vector3 up = HasFaceOffset
                 ? restWorldRotation * faceOffset * Vector3.up
                 : parent != null ? parent.up : Vector3.up;
-            Quaternion animatedRotation = _hasLastWritten && Quaternion.Angle(bone.rotation, _lastWrittenRotation) < 0.001f
-                ? restWorldRotation
-                : bone.rotation;
+            // A partial head weight blends from this frame's animated pose. When nothing animated the bone
+            // since our last write, keep the pose it was blended from, or the weight would creep to 1. The
+            // comparison is exact: Quaternion.Angle and == call anything under about 0.16 degrees equal, and
+            // at a high frame rate a slow clip moves less than that per frame.
+            if (!_hasLastWritten || !bone.localRotation.Equals(_lastWrittenLocalRotation))
+            {
+                _animatedLocalRotation = bone.localRotation;
+            }
+
+            Quaternion animatedRotation = parent != null ? parent.rotation * _animatedLocalRotation : _animatedLocalRotation;
 
             Quaternion goal;
             if (_looking)
@@ -326,7 +332,7 @@ namespace ModularNPC
                 bone.localRotation = _currentLocalRotation;
                 _currentWorldRotation = bone.rotation;
             }
-            _lastWrittenRotation = bone.rotation;
+            _lastWrittenLocalRotation = bone.localRotation;
             _hasLastWritten = true;
             _remainingAngle = Quaternion.Angle(_currentWorldRotation, goal);
 

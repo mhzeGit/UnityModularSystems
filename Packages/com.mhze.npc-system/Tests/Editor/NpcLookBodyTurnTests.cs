@@ -128,6 +128,26 @@ namespace ModularNPC.Tests
             Assert.That(look.HeadWeight, Is.EqualTo(1f));
         }
 
+        [TestCase(0f)] [TestCase(0.5f)]
+        public void PartialHeadWeightDoesNotShakeOverASlowClip(float weight)
+        {
+            look.BodyTurnThresholdDegrees = 0f;
+            look.DragDelay = 0f;
+            look.HeadWeight = weight;
+            var head = root.transform.Find("Head");
+            target.transform.position = Vector3.forward * 2f;
+            look.LookAt(target.transform);
+            Quaternion last = Quaternion.identity;
+            for (int i = 0; i < 300; i++)
+            {
+                // The clip holds the head far from its rest pose and moves it less than 0.16 degrees per frame.
+                head.localRotation = Quaternion.Euler(30f + Mathf.Max(0, i - 100) * 0.02f, 0f, 0f);
+                look.Tick(1f / 240f);
+                if (i > 0) Assert.That(Vector3.Angle(last * Vector3.forward, head.rotation * Vector3.forward), Is.LessThan(0.1f), "frame " + i);
+                last = head.rotation;
+            }
+        }
+
         [Test] public void EyeWeightTurnsTheEyesPartWay()
         {
             look.BodyTurnThresholdDegrees = 0f;
