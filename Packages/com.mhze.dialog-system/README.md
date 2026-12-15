@@ -86,7 +86,7 @@ Rounded corners are a standalone, reusable component rather than a dialog settin
 - While text is typing out, advancing reveals the rest of the line; advancing again moves on.
 - Set a line's **Duration** above `0` and the manager auto-advances it once the duration elapses.
 - Set `DialogManager` **Characters Per Second** to `0` to show every line instantly.
-- While a line is fully shown, a **ContinueHint** label appears in the bottom-right corner of the
+- While a line that waits for the player is fully shown (no Duration, or auto-advance off), a **ContinueHint** label appears in the bottom-right corner of the
   screen ("Click LMB to continue"). Edit the wording on that label — `DialogView` only shows and
   hides it, and it is independent of the bubble's size.
 

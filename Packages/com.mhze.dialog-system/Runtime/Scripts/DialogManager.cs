@@ -121,7 +121,7 @@ public class DialogManager : MonoBehaviour
         {
             view.SetSpeaker(currentSpeaker);
             view.SetText(fullText);
-            view.SetContinueVisible(true);
+            view.SetContinueVisible(WaitsForPlayer(line));
         }
 
         LineChanged?.Invoke(currentSpeaker, fullText);
@@ -517,7 +517,7 @@ public class DialogManager : MonoBehaviour
         {
             view.SetSpeaker(currentSpeaker);
             view.SetText(lineRevealed ? fullText : string.Empty);
-            view.SetContinueVisible(lineRevealed);
+            view.SetContinueVisible(lineRevealed && WaitsForPlayer(line));
         }
 
         if (voiceSource != null)
@@ -555,7 +555,7 @@ public class DialogManager : MonoBehaviour
         if (view != null)
         {
             view.SetText(fullText);
-            view.SetContinueVisible(!choosing);
+            view.SetContinueVisible(!choosing && WaitsForPlayer(currentSequence != null ? currentSequence.GetLine(currentIndex) : null));
         }
 
         if (choosing)
@@ -612,6 +612,9 @@ public class DialogManager : MonoBehaviour
 
         runtimeSequence = null;
     }
+
+    /// <summary>A line that advances by itself shows no continue hint, so it does not read as "press to go on".</summary>
+    private bool WaitsForPlayer(DialogLine line) => !(autoAdvance && line != null && line.Duration > 0f);
 
     private bool WasAdvancePressed()
     {
