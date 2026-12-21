@@ -143,3 +143,10 @@ The history is editor-session memory (up to 500 lines); it does not write a tran
   cone, an optional required-actor gate (see above), and `Stop` when the target walks away.
   `ResetState()` makes a trigger that has already played fire again, and `HasPlayed` reports whether
   it has, which debug tools use to jump backwards through a story.
+
+## Gamepad (1.8.0)
+
+Without an `advanceAction`, the gamepad's south button (A / Cross) advances a line too. The continue hint follows
+the device the player last used: the indicator's own Text (as authored, e.g. "Click LMB to continue") on
+keyboard and mouse, `DialogView.gamepadContinueText` ("Press A to continue") on a gamepad and
+`playStationContinueText` ("Press Cross to continue") on a DualShock or DualSense.

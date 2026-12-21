@@ -75,8 +75,19 @@ namespace MHZE.FirstPersonController
             // --- Normal look: accumulate target ------------------
             Vector2 raw = input.LookInput;
 
-            float mouseX = raw.x * settings.sensitivity.x * sensitivityMultiplier * settings.inputMultiplier;
-            float mouseY = raw.y * settings.sensitivity.y * sensitivityMultiplier * settings.inputMultiplier;
+            float mouseX, mouseY;
+            if (input.LookFromStick)
+            {
+                // A stick is a held deflection, not a delta: turn it into degrees per second along the response curve.
+                Vector2 turn = StickLookDegrees(raw) * (sensitivityMultiplier * deltaTime);
+                mouseX = turn.x;
+                mouseY = turn.y;
+            }
+            else
+            {
+                mouseX = raw.x * settings.sensitivity.x * sensitivityMultiplier * settings.inputMultiplier;
+                mouseY = raw.y * settings.sensitivity.y * sensitivityMultiplier * settings.inputMultiplier;
+            }
 
             if (invertYOverride ?? settings.invertY) mouseY = -mouseY;
 
@@ -103,6 +114,19 @@ namespace MHZE.FirstPersonController
             currentPitch = Mathf.Lerp(currentPitch, targetPitch, smoothFactor);
 
             ApplyRotation();
+        }
+
+        private Vector2 StickLookDegrees(Vector2 stick)
+        {
+            float magnitude = Mathf.Clamp01(stick.magnitude);
+            if (magnitude <= 0.0001f) return Vector2.zero;
+
+            AnimationCurve curve = settings.stickLookCurve;
+            float response = curve != null && curve.length > 0 ? Mathf.Max(0f, curve.Evaluate(magnitude)) : magnitude;
+            Vector2 direction = stick / stick.magnitude;
+            return new Vector2(
+                direction.x * response * settings.stickLookSpeed.x,
+                direction.y * response * settings.stickLookSpeed.y);
         }
 
         // --- Forced look -----------------------------------------

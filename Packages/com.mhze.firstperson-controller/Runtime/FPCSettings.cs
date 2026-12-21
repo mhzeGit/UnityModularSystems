@@ -43,6 +43,15 @@ namespace MHZE.FirstPersonController
         public bool invertY = false;
         public float inputMultiplier = 0.1f;
 
+        [Header("Look (Gamepad Stick)")]
+        [Tooltip("Turn speed in degrees per second at full stick deflection (x: yaw, y: pitch). The options sensitivity multiplier scales it like the mouse.")]
+        public Vector2 stickLookSpeed = new Vector2(200f, 140f);
+        [Tooltip("Stick response. x: stick deflection 0..1 (after the Input System deadzone), y: share of the turn speed 0..1. A curve that starts flat gives fine aiming near the centre.")]
+        public AnimationCurve stickLookCurve = new AnimationCurve(
+            new Keyframe(0f, 0f, 0f, 0f),
+            new Keyframe(0.6f, 0.36f, 1.2f, 1.2f),
+            new Keyframe(1f, 1f, 2f, 0f));
+
         [Header("Force Look")]
         public float lookAtSpeed = 180f;
         public float returnSpeed = 120f;

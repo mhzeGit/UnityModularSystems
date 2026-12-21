@@ -7,6 +7,15 @@ is the entry point; `FPCSettings` holds the tuning values.
 The controller checks headroom across the capsule width before and during standing. In hold mode,
 releasing crouch under a low ceiling keeps the player crouched until the capsule clears it.
 
+## Gamepad look (1.9.0)
+
+Mouse look stays a delta (`sensitivity` x `inputMultiplier`). When the Look action is driven by a stick (any
+non-pointer device, `FPCInput.LookFromStick`), the deflection is turned into a turn rate instead:
+`stickLookSpeed` degrees per second at full deflection (x yaw, y pitch), shaped by `stickLookCurve`
+(x: deflection 0..1, y: share of the speed; flat near the centre for fine aim), times `Time.deltaTime` and the
+runtime sensitivity multiplier. Invert-Y applies to both. An unlocked cursor relocks on a mouse click, the
+gamepad's south button, right trigger or a right-stick push.
+
 ## Scripted control
 
 - `ForceLookAt`, `StopForceLook`: turn the view toward a point or transform.

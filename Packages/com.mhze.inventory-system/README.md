@@ -113,3 +113,9 @@ An item that cannot be pocketed (a full bowl of soup) or whose game reads "not i
 - Tests: `Tests/Editor` (the slots, the controller on a real pickup system) and `Tests/PlayMode` (the real update loop with
   virtual keyboard and mouse: scenarios with several kinds of items, the bar sliding away and the subtitles riding above it, and a randomized run that checks after every step that
   the bar, the hand and the world still agree). Add `com.mhze.inventory-system` to the project's manifest `testables` to run them.
+
+## Gamepad (1.4.0)
+
+The gamepad's d-pad left and right step to the previous and next slot (`gamepadDpad`, on by default). Assign
+`previousAction` / `nextAction` to drive slot stepping from your own actions instead (any device); while either is
+assigned the d-pad fallback is off.

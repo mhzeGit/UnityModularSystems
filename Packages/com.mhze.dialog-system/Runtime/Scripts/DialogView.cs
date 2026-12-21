@@ -12,6 +12,12 @@ public class DialogView : MonoBehaviour
     [SerializeField] private Text dialogText;
     [SerializeField] private GameObject continueIndicator;
 
+    [Tooltip("Continue hint shown while the player is on a gamepad. Empty keeps the indicator's own text. The keyboard and mouse text is whatever the indicator's Text says in the scene.")]
+    [SerializeField] private string gamepadContinueText = "Press A to continue";
+
+    [Tooltip("Continue hint on a PlayStation pad (DualShock, DualSense). Empty uses the gamepad text.")]
+    [SerializeField] private string playStationContinueText = "Press Cross to continue";
+
     [Header("Format")]
     [Tooltip("Show the speaker and the line as one piece of text: {Name}:\"Text\". When off, the legacy separate speaker label is used.")]
     [SerializeField] private bool combineSpeakerIntoText = true;
@@ -66,6 +72,50 @@ public class DialogView : MonoBehaviour
     public Text DialogText => dialogText;
 
     public GameObject ContinueIndicator => continueIndicator;
+
+    private Text continueLabel;
+    private string keyboardMouseContinueText;
+    private bool continueForGamepad;
+    private bool continueForPlayStation;
+
+    /// <summary>
+    /// Switches the continue hint between its keyboard and mouse text (as authored) and the gamepad text.
+    /// DialogManager calls this when the player changes device.
+    /// </summary>
+    public void SetContinueForGamepad(bool gamepad, bool playStation = false)
+    {
+        continueForGamepad = gamepad;
+        continueForPlayStation = gamepad && playStation;
+        ApplyContinueText();
+    }
+
+    private void ApplyContinueText()
+    {
+        if (continueIndicator == null)
+        {
+            return;
+        }
+
+        if (continueLabel == null)
+        {
+            continueLabel = continueIndicator.GetComponentInChildren<Text>(true);
+            if (continueLabel == null)
+            {
+                return;
+            }
+
+            keyboardMouseContinueText = continueLabel.text;
+        }
+
+        var padText = continueForPlayStation && !string.IsNullOrEmpty(playStationContinueText)
+            ? playStationContinueText
+            : gamepadContinueText;
+        var text = continueForGamepad && !string.IsNullOrEmpty(padText) ? padText : keyboardMouseContinueText;
+        if (continueLabel.text != text)
+        {
+            continueLabel.text = text;
+        }
+    }
 
     private void Awake()
     {
@@ -166,6 +216,11 @@ public class DialogView : MonoBehaviour
     {
         if (continueIndicator != null)
         {
+            if (visible)
+            {
+                ApplyContinueText();
+            }
+
             continueIndicator.SetActive(visible);
         }
     }

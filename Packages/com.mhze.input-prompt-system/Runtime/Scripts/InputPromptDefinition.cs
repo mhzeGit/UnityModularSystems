@@ -12,12 +12,11 @@ public class InputPromptDefinition : ScriptableObject
     [SerializeField] private string prefixText = "Press";
     [SerializeField] private string suffixText = "to interact";
     [SerializeField] private InputActionReference inputAction;
-    private const string KeyboardMouseBindingGroup = "Keyboard&Mouse";
-    private const string GamepadBindingGroup = "Gamepad";
     [SerializeField] private InputPromptLocation location = InputPromptLocation.Center;
 
     public string Key => key;
     public InputPromptLocation Location => location;
+    public InputAction Action => inputAction != null ? inputAction.action : null;
     public string PrefixText => prefixText;
     public string SuffixText => suffixText;
 
@@ -58,98 +57,7 @@ public class InputPromptDefinition : ScriptableObject
             return string.Empty;
         }
 
-        var action = inputAction.action;
-        var group = deviceType == InputPromptManager.DeviceType.Gamepad
-            ? GamepadBindingGroup
-            : KeyboardMouseBindingGroup;
-
-        var bindingIndex = FindBindingIndex(action, group);
-        if (bindingIndex >= 0)
-        {
-            return action.GetBindingDisplayString(
-                bindingIndex,
-                out deviceLayoutName,
-                out controlPath,
-                InputBinding.DisplayStringOptions.DontUseShortDisplayNames);
-        }
-
-        var fallbackIndex = FindFallbackBindingIndex(action, deviceType);
-        if (fallbackIndex < 0)
-        {
-            return string.Empty;
-        }
-
-        return action.GetBindingDisplayString(
-            fallbackIndex,
-            out deviceLayoutName,
-            out controlPath,
-            InputBinding.DisplayStringOptions.DontUseShortDisplayNames);
-    }
-
-    private static int FindBindingIndex(InputAction action, string group)
-    {
-        for (var i = 0; i < action.bindings.Count; i++)
-        {
-            var binding = action.bindings[i];
-            if (binding.isComposite || binding.isPartOfComposite)
-            {
-                continue;
-            }
-
-            if (HasExactBindingGroup(binding.groups, group))
-            {
-                return i;
-            }
-        }
-
-        return -1;
-    }
-
-    private static int FindFallbackBindingIndex(InputAction action, InputPromptManager.DeviceType deviceType)
-    {
-        for (var i = 0; i < action.bindings.Count; i++)
-        {
-            var binding = action.bindings[i];
-            if (binding.isComposite || binding.isPartOfComposite)
-            {
-                continue;
-            }
-
-            if (BindingMatchesDevice(binding.path, deviceType))
-            {
-                return i;
-            }
-        }
-
-        return -1;
-    }
-
-    private static bool HasExactBindingGroup(string groups, string group)
-    {
-        if (string.IsNullOrEmpty(groups))
-        {
-            return false;
-        }
-
-        foreach (var part in groups.Split(';'))
-        {
-            if (part.Trim() == group)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool BindingMatchesDevice(string path, InputPromptManager.DeviceType deviceType)
-    {
-        if (deviceType == InputPromptManager.DeviceType.Gamepad)
-        {
-            return path.Contains("<Gamepad>");
-        }
-
-        return path.Contains("<Keyboard>") || path.Contains("<Mouse>");
+        return PromptBindingResolver.Resolve(inputAction.action, deviceType, out deviceLayoutName, out controlPath);
     }
 
     private static string JoinNonEmpty(params string[] parts)

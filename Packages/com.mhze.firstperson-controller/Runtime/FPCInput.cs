@@ -26,6 +26,12 @@ namespace MHZE.FirstPersonController
         /// <summary>Mouse / right-stick value this frame.</summary>
         public Vector2 LookInput { get; private set; }
 
+        /// <summary>
+        /// True when the look value comes from a stick (gamepad or joystick): a deflection held over time, not a
+        /// mouse delta. FPCLook turns it into degrees per second.
+        /// </summary>
+        public bool LookFromStick { get; private set; }
+
         /// <summary>True on the frame the jump button was pressed.</summary>
         public bool JumpPressed { get; private set; }
 
@@ -130,7 +136,12 @@ namespace MHZE.FirstPersonController
                 MoveInput = moveEnabled ? moveAction.action.ReadValue<Vector2>() : Vector2.zero;
 
             if (lookAction != null)
+            {
                 LookInput = lookEnabled && !lookHeld ? lookAction.action.ReadValue<Vector2>() : Vector2.zero;
+                InputDevice lookDevice = lookAction.action.activeControl?.device;
+                if (lookDevice != null)
+                    LookFromStick = !(lookDevice is Pointer);
+            }
 
             if (sprintAction != null)
                 SprintHeld = sprintEnabled && sprintAction.action.IsPressed();

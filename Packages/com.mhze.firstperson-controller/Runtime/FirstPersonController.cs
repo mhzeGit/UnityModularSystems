@@ -443,11 +443,15 @@ namespace MHZE.FirstPersonController
 
             if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
                 UnlockCursor();
-            else if (!IsLookHeld && Cursor.lockState == CursorLockMode.None && mouse != null)
+            else if (!IsLookHeld && Cursor.lockState == CursorLockMode.None)
             {
-                if (mouse.leftButton.wasPressedThisFrame
-                    || mouse.rightButton.wasPressedThisFrame
-                    || mouse.middleButton.wasPressedThisFrame)
+                UnityEngine.InputSystem.Gamepad pad = UnityEngine.InputSystem.Gamepad.current;
+                if ((mouse != null && (mouse.leftButton.wasPressedThisFrame
+                                       || mouse.rightButton.wasPressedThisFrame
+                                       || mouse.middleButton.wasPressedThisFrame))
+                    || (pad != null && (pad.buttonSouth.wasPressedThisFrame
+                                        || pad.rightTrigger.wasPressedThisFrame
+                                        || pad.rightStick.ReadValue().sqrMagnitude > 0.16f)))
                     LockCursor();
             }
 

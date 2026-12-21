@@ -34,6 +34,12 @@ namespace MHZE.InventorySystem
         [SerializeField] bool scrollWheel = true;
         [Tooltip("Scrolling up selects the previous slot. Turn on to reverse it.")]
         [SerializeField] bool invertScroll;
+        [Tooltip("Gamepad: d-pad left and right step to the previous and next slot. Ignored while Previous/Next actions are assigned.")]
+        [SerializeField] bool gamepadDpad = true;
+        [Tooltip("Optional action that selects the previous slot, for any device. Empty: gamepad d-pad left (when Gamepad Dpad is on).")]
+        [SerializeField] InputActionReference previousAction;
+        [Tooltip("Optional action that selects the next slot, for any device. Empty: gamepad d-pad right (when Gamepad Dpad is on).")]
+        [SerializeField] InputActionReference nextAction;
         [Tooltip("Scrolling past the last slot comes back to the first, and the other way round.")]
         [SerializeField] bool wrapAround = true;
         [Tooltip("Seconds between putting an item away and drawing the next, so the arm is seen lowering and raising.")]
@@ -491,6 +497,28 @@ namespace MHZE.InventorySystem
 
             Mouse mouse = Mouse.current;
             if (scrollWheel && mouse != null) ReadScroll(mouse.scroll.ReadValue().y);
+
+            ReadPreviousNext();
+        }
+
+        void ReadPreviousNext()
+        {
+            InputAction previous = previousAction != null ? previousAction.action : null;
+            InputAction next = nextAction != null ? nextAction.action : null;
+            if (previous != null || next != null)
+            {
+                if (previous != null && previous.WasPressedThisFrame()) Step(-1);
+                if (next != null && next.WasPressedThisFrame()) Step(1);
+                return;
+            }
+
+            if (!gamepadDpad) return;
+            var pads = Gamepad.all;
+            for (int i = 0; i < pads.Count; i++)
+            {
+                if (pads[i].dpad.left.wasPressedThisFrame) Step(-1);
+                if (pads[i].dpad.right.wasPressedThisFrame) Step(1);
+            }
         }
 
         void ReadScroll(float y)

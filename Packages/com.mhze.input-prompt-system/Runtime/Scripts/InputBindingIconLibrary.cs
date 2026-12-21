@@ -110,6 +110,12 @@ public class InputBindingIconLibrary : ScriptableObject
         return false;
     }
 
+    // Higher is better. An exact layout wins; then the entry whose layout is the closest ancestor of the device's
+    // layout (DualShock4GamepadHID -> DualShockGamepad beats DualShock4GamepadHID -> ... -> Gamepad); then an entry
+    // more specific than the device's layout; then the wildcard. -1: the entry is for another device.
+    private const int ExactScore = 1000;
+    private const int MaxLayoutDepth = 32;
+
     private static int GetLayoutMatchScore(string currentLayout, string entryLayout)
     {
         if (entryLayout == "*")
@@ -117,27 +123,33 @@ public class InputBindingIconLibrary : ScriptableObject
             return 0;
         }
 
-        if (string.IsNullOrEmpty(entryLayout))
+        if (string.IsNullOrEmpty(entryLayout) || string.IsNullOrEmpty(currentLayout))
         {
             return -1;
         }
 
         if (string.Equals(currentLayout, entryLayout, StringComparison.OrdinalIgnoreCase))
         {
-            return 3;
-        }
-
-        if (string.IsNullOrEmpty(currentLayout))
-        {
-            return -1;
+            return ExactScore;
         }
 
         try
         {
-            if (UnityEngine.InputSystem.InputSystem.IsFirstLayoutBasedOnSecond(currentLayout, entryLayout) ||
-                UnityEngine.InputSystem.InputSystem.IsFirstLayoutBasedOnSecond(entryLayout, currentLayout))
+            var depth = 0;
+            var layout = currentLayout;
+            while (!string.IsNullOrEmpty(layout) && depth < MaxLayoutDepth)
             {
-                return 2;
+                layout = UnityEngine.InputSystem.InputSystem.GetNameOfBaseLayout(layout);
+                depth++;
+                if (string.Equals(layout, entryLayout, StringComparison.OrdinalIgnoreCase))
+                {
+                    return ExactScore - depth;
+                }
+            }
+
+            if (UnityEngine.InputSystem.InputSystem.IsFirstLayoutBasedOnSecond(entryLayout, currentLayout))
+            {
+                return 1;
             }
         }
         catch (Exception ex)

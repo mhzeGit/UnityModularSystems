@@ -5,6 +5,35 @@ gamepad, with binding icons from an `InputBindingIconLibrary`. Prompts are `Inpu
 assets gathered in an `InputPromptCollection`, shown by `InputPromptManager` at the left, centre or
 right anchor of an `InputPromptUI` canvas.
 
+## Device tracking and gamepad icons (1.2.0)
+
+`InputDeviceTracker` (static) knows whether the player last used keyboard and mouse or a gamepad, and which
+gamepad. It switches on the first press, stick push or mouse move of the other device (every frame, nothing is
+missed) and raises `Changed`, also when the player picks up a different pad. Read `Current`, `IsGamepad`,
+`LastGamepad` or `GamepadLayout` from any script. `InputPromptManager` follows it and refreshes every prompt.
+
+The icon library matches the real pad: an entry's layout scores by how close it is to the device's layout, so a
+`DualShockGamepad` entry beats a `Gamepad` entry on a DualShock 4 or DualSense, and Xbox pads use `Gamepad`.
+Give the library entries for `Gamepad` (Xbox art) and `DualShockGamepad` (PlayStation art) with control paths
+`buttonSouth`, `buttonEast`, `buttonWest`, `buttonNorth`, `leftShoulder`, `rightShoulder`, `leftTrigger`,
+`rightTrigger`, `start`, `select`, `leftStick`, `rightStick`, `leftStickPress`, `rightStickPress`, `dpad`,
+`dpad/up`, `dpad/down`, `dpad/left`, `dpad/right`. Usage bindings (`*/{Submit}`, `*/{Cancel}`) map to the south
+and east buttons on a pad.
+
+When the library has no icon, the prompt names the button in brackets ("Press [Y] to interact"), never
+"Press to interact".
+
+### Prompts and hints for any action
+
+```csharp
+promptManager.ShowActionPrompt("eat", InputPromptLocation.Center, eatAction, "Press", "to eat"); // icon follows the device
+promptManager.TryGetBindingIcon(action, out Sprite icon, out string text);                       // for your own UI
+PromptBindingResolver.ResolveShort(action);   // "E", "LMB" / "Y", "RT" (Xbox) / "Triangle", "R2" (PlayStation)
+PromptBindingResolver.GamepadControlName("buttonSouth", InputDeviceTracker.GamepadLayout); // "A" or "Cross"
+```
+
+Binding lookup ignores interactions (a Hold binding reads "E", not "Hold E") and follows rebinds.
+
 ## Hold progress ring (1.1.0)
 
 For hold-to-interact actions, a ring around the centre of the screen fills while the key is held and

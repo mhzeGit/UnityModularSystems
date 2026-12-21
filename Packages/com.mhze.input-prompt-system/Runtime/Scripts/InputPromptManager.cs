@@ -1,4 +1,4 @@
-// Central controller that manages all input prompts on screen. It detects whether the player is using keyboard+mouse or a gamepad, looks up the right binding icon from the icon library, and coordinates prompt visibility. UI management (pool, anchors, views) is delegated to InputPromptUI. Supports both predefined prompts from a collection and fully custom ones with your own text and icon. Automatically refreshes everything when the player switches input devices. Also drives the hold progress ring (ShowHoldProgress, CompleteHoldProgress, CancelHoldProgress) for hold-to-interact prompts.
+// Central controller that manages all input prompts on screen. It follows InputDeviceTracker to know whether the player is using keyboard+mouse or a gamepad (and which gamepad), looks up the right binding icon from the icon library, and coordinates prompt visibility. UI management (pool, anchors, views) is delegated to InputPromptUI. Supports both predefined prompts from a collection and fully custom ones with your own text and icon. Automatically refreshes everything when the player switches input devices. Also drives the hold progress ring (ShowHoldProgress, CompleteHoldProgress, CancelHoldProgress) for hold-to-interact prompts.
 
 using System.Collections.Generic;
 using UnityEngine;
@@ -52,10 +52,15 @@ public class InputPromptManager : MonoBehaviour
             var prefix = HasTextOverride ? OverridePrefix : Definition.PrefixText;
             var suffix = HasTextOverride ? OverrideSuffix : Definition.SuffixText;
 
-            if (icon == null && !HasTextOverride)
+            if (icon == null)
             {
+                // No icon for this control: name the key in the text so the prompt never reads "Press to interact".
+                var shortText = Definition.Action != null
+                    ? PromptBindingResolver.ResolveShort(Definition.Action, currentDevice)
+                    : bindingText;
+                var key = string.IsNullOrWhiteSpace(shortText) ? string.Empty : $"[{shortText}]";
+                suffix = JoinNonEmpty(prefix, key, suffix);
                 prefix = string.Empty;
-                suffix = Definition.BuildDisplayText(bindingText);
             }
 
             View.SetContent(icon, prefix, suffix);
@@ -81,6 +86,41 @@ public class InputPromptManager : MonoBehaviour
         }
     }
 
+    private sealed class ActionPrompt : ActivePrompt
+    {
+        public InputAction Action;
+        public string Prefix;
+        public string Suffix;
+
+        public override void Refresh(DeviceType currentDevice, InputBindingIconLibrary iconLibrary, InputPromptUI promptUI)
+        {
+            if (View == null)
+            {
+                return;
+            }
+
+            PromptBindingResolver.Resolve(Action, currentDevice, out var layout, out var path);
+            var bindingText = PromptBindingResolver.ResolveShort(Action, currentDevice);
+            Sprite icon = null;
+            if (iconLibrary != null && !string.IsNullOrWhiteSpace(path))
+            {
+                iconLibrary.TryGetIcon(layout, path, out icon);
+            }
+
+            if (icon != null)
+            {
+                View.SetContent(icon, Prefix, Suffix);
+            }
+            else
+            {
+                var key = string.IsNullOrWhiteSpace(bindingText) ? string.Empty : $"[{bindingText}]";
+                View.SetContent(null, string.Empty, JoinNonEmpty(Prefix, key, Suffix));
+            }
+
+            View.SetVisible(true);
+        }
+    }
+
     [Header("Data")]
     [SerializeField] private InputPromptCollection inputPromptCollection;
     [SerializeField] private InputBindingIconLibrary bindingIconLibrary;
@@ -95,41 +135,32 @@ public class InputPromptManager : MonoBehaviour
 
     private DeviceType currentDevice = DeviceType.KeyboardMouse;
 
-    private float lastInputTime;
-    private float lastPollTime;
-    private const float PollInterval = 0.25f;
-    private const float DeviceInactivityThreshold = 2f;
-
     public bool PromptSystemEnabled => promptSystemEnabled;
+
+    /// <summary>The device kind prompts are showing icons for.</summary>
+    public DeviceType CurrentDevice => currentDevice;
+
+    /// <summary>The icon library prompts use; game scripts can use it for their own hints.</summary>
+    public InputBindingIconLibrary BindingIconLibrary => bindingIconLibrary;
 
     private void OnEnable()
     {
         UnityEngine.InputSystem.InputSystem.onActionChange += HandleActionChange;
-        UnityEngine.InputSystem.InputSystem.onDeviceChange += HandleDeviceChange;
+        InputDeviceTracker.Changed += HandleTrackerChanged;
+        currentDevice = InputDeviceTracker.Current;
+        RefreshAllPrompts();
     }
 
     private void OnDisable()
     {
         UnityEngine.InputSystem.InputSystem.onActionChange -= HandleActionChange;
-        UnityEngine.InputSystem.InputSystem.onDeviceChange -= HandleDeviceChange;
+        InputDeviceTracker.Changed -= HandleTrackerChanged;
     }
 
-    private void HandleDeviceChange(InputDevice device, InputDeviceChange change)
+    private void HandleTrackerChanged(DeviceType deviceType)
     {
-        if (change != InputDeviceChange.Added
-            && change != InputDeviceChange.Removed
-            && change != InputDeviceChange.Reconnected)
-        {
-            return;
-        }
-
-        var detected = DetectDeviceType();
-        if (detected == currentDevice)
-        {
-            return;
-        }
-
-        currentDevice = detected;
+        // Also raised when the player picks up a different gamepad (Xbox to PlayStation): refresh the icons.
+        currentDevice = deviceType;
         RefreshAllPrompts();
     }
 
@@ -236,6 +267,53 @@ public class InputPromptManager : MonoBehaviour
 
         activePrompts[promptId] = prompt;
         RefreshPrompt(prompt);
+    }
+
+    /// <summary>
+    /// Shows a prompt for any input action, with the icon of its binding for the device in use (keyboard key,
+    /// mouse button or gamepad button). The icon follows device switches while the prompt is up. With no icon in
+    /// the library, the binding's name is shown in brackets between prefix and suffix.
+    /// </summary>
+    public void ShowActionPrompt(string promptId, InputPromptLocation location, InputAction action, string prefix, string suffix)
+    {
+        if (!promptSystemEnabled)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(promptId) || action == null)
+        {
+            Debug.LogWarning("[InputPromptManager] Prompt id and action are required.");
+            return;
+        }
+
+        HidePrompt(promptId);
+        HidePromptsAtLocation(location, promptId);
+
+        var view = promptUI != null ? promptUI.GetView(location) : null;
+        if (view == null)
+        {
+            return;
+        }
+
+        var prompt = new ActionPrompt
+        {
+            PromptId = promptId,
+            Location = location,
+            View = view,
+            Action = action,
+            Prefix = prefix,
+            Suffix = suffix
+        };
+
+        activePrompts[promptId] = prompt;
+        RefreshPrompt(prompt);
+    }
+
+    /// <summary>Icon and display text of the action's binding for the device in use, from this manager's library.</summary>
+    public bool TryGetBindingIcon(InputAction action, out Sprite icon, out string bindingText)
+    {
+        return PromptBindingResolver.TryGetIcon(action, bindingIconLibrary, out icon, out bindingText);
     }
 
     public void HidePrompt(string promptId)
@@ -366,122 +444,8 @@ public class InputPromptManager : MonoBehaviour
 
     private void Update()
     {
-        var now = Time.unscaledTime;
-        if (now - lastPollTime < PollInterval)
-        {
-            return;
-        }
-
-        lastPollTime = now;
-
-        bool currentUsed;
-        if (currentDevice == DeviceType.KeyboardMouse)
-        {
-            currentUsed = WasKeyboardOrMouseUsed();
-        }
-        else
-        {
-            currentUsed = WasGamepadUsed();
-        }
-
-        if (currentUsed)
-        {
-            lastInputTime = now;
-            return;
-        }
-
-        if (now - lastInputTime < DeviceInactivityThreshold)
-        {
-            return;
-        }
-
-        bool otherUsed;
-        if (currentDevice == DeviceType.KeyboardMouse)
-        {
-            otherUsed = WasGamepadUsed();
-        }
-        else
-        {
-            otherUsed = WasKeyboardOrMouseUsed();
-        }
-
-        if (!otherUsed)
-        {
-            return;
-        }
-
-        currentDevice = currentDevice == DeviceType.KeyboardMouse ? DeviceType.Gamepad : DeviceType.KeyboardMouse;
-        lastInputTime = now;
-        RefreshAllPrompts();
-    }
-
-    private DeviceType DetectDeviceType()
-    {
-        if (WasKeyboardOrMouseUsed())
-        {
-            return DeviceType.KeyboardMouse;
-        }
-
-        if (WasGamepadUsed())
-        {
-            return DeviceType.Gamepad;
-        }
-
-        return currentDevice;
-    }
-
-    private static bool WasKeyboardOrMouseUsed()
-    {
-        var keyboard = Keyboard.current;
-        if (keyboard != null && keyboard.anyKey.wasPressedThisFrame)
-        {
-            return true;
-        }
-
-        var mouse = Mouse.current;
-        if (mouse == null)
-        {
-            return false;
-        }
-
-        return mouse.leftButton.wasPressedThisFrame
-               || mouse.rightButton.wasPressedThisFrame
-               || mouse.middleButton.wasPressedThisFrame
-               || mouse.forwardButton.wasPressedThisFrame
-               || mouse.backButton.wasPressedThisFrame
-               || mouse.scroll.ReadValue().sqrMagnitude > 0.0001f;
-    }
-
-    private static bool WasGamepadUsed()
-    {
-        var gamepad = Gamepad.current;
-        if (gamepad == null)
-        {
-            return false;
-        }
-
-        if (gamepad.buttonSouth.wasPressedThisFrame
-            || gamepad.buttonEast.wasPressedThisFrame
-            || gamepad.buttonWest.wasPressedThisFrame
-            || gamepad.buttonNorth.wasPressedThisFrame
-            || gamepad.leftShoulder.wasPressedThisFrame
-            || gamepad.rightShoulder.wasPressedThisFrame
-            || gamepad.leftTrigger.wasPressedThisFrame
-            || gamepad.rightTrigger.wasPressedThisFrame
-            || gamepad.startButton.wasPressedThisFrame
-            || gamepad.selectButton.wasPressedThisFrame
-            || gamepad.leftStickButton.wasPressedThisFrame
-            || gamepad.rightStickButton.wasPressedThisFrame
-            || gamepad.dpad.up.wasPressedThisFrame
-            || gamepad.dpad.down.wasPressedThisFrame
-            || gamepad.dpad.left.wasPressedThisFrame
-            || gamepad.dpad.right.wasPressedThisFrame)
-        {
-            return true;
-        }
-
-        return gamepad.leftStick.ReadValue().sqrMagnitude > 0.01f
-               || gamepad.rightStick.ReadValue().sqrMagnitude > 0.01f;
+        // Poll every frame so a single button press switches the icons; the tracker raises Changed.
+        InputDeviceTracker.Poll();
     }
 
     private void RefreshAllPrompts()
@@ -505,6 +469,22 @@ public class InputPromptManager : MonoBehaviour
         }
 
         prompt.Refresh(currentDevice, bindingIconLibrary, promptUI);
+    }
+
+    private static string JoinNonEmpty(params string[] parts)
+    {
+        var result = string.Empty;
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (string.IsNullOrWhiteSpace(parts[i]))
+            {
+                continue;
+            }
+
+            result = result.Length == 0 ? parts[i].Trim() : $"{result} {parts[i].Trim()}";
+        }
+
+        return result;
     }
 
     private void HandleActionChange(object changedObject, InputActionChange change)

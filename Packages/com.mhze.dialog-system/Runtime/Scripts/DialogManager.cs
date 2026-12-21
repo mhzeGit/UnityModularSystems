@@ -14,7 +14,7 @@ public class DialogManager : MonoBehaviour
     [SerializeField] private DialogView view;
 
     [Header("Input")]
-    [Tooltip("Optional advance action. When empty, Space, Enter and left mouse button advance the dialog.")]
+    [Tooltip("Optional advance action. When empty, Space, Enter, left mouse button and the gamepad's south button (A / Cross) advance the dialog.")]
     [SerializeField] private InputActionReference advanceAction;
 
     [Header("Behaviour")]
@@ -279,6 +279,8 @@ public class DialogManager : MonoBehaviour
 
     private void Update()
     {
+        TrackInputDevice();
+
         if (choosing)
         {
             UpdateQuestion();
@@ -616,6 +618,47 @@ public class DialogManager : MonoBehaviour
     /// <summary>A line that advances by itself shows no continue hint, so it does not read as "press to go on".</summary>
     private bool WaitsForPlayer(DialogLine line) => !(autoAdvance && line != null && line.Duration > 0f);
 
+    // Which device the player used last, so the continue hint names the right button.
+    private bool usingGamepad;
+    private bool usingPlayStation;
+
+    private void TrackInputDevice()
+    {
+        bool gamepad = usingGamepad;
+        bool wasPlayStation = usingPlayStation;
+        Gamepad pad = Gamepad.current;
+        if (pad != null && (pad.buttonSouth.wasPressedThisFrame || pad.buttonEast.wasPressedThisFrame
+                            || pad.buttonWest.wasPressedThisFrame || pad.buttonNorth.wasPressedThisFrame
+                            || pad.startButton.wasPressedThisFrame
+                            || pad.leftStick.ReadValue().sqrMagnitude > 0.16f
+                            || pad.rightStick.ReadValue().sqrMagnitude > 0.16f))
+        {
+            gamepad = true;
+            usingPlayStation = pad is UnityEngine.InputSystem.DualShock.DualShockGamepad;
+        }
+        else
+        {
+            Keyboard keyboard = Keyboard.current;
+            Mouse mouse = Mouse.current;
+            if ((keyboard != null && keyboard.anyKey.wasPressedThisFrame)
+                || (mouse != null && (mouse.leftButton.wasPressedThisFrame || mouse.delta.ReadValue().sqrMagnitude > 9f)))
+            {
+                gamepad = false;
+            }
+        }
+
+        if (gamepad == usingGamepad && usingPlayStation == wasPlayStation)
+        {
+            return;
+        }
+
+        usingGamepad = gamepad;
+        if (view != null)
+        {
+            view.SetContinueForGamepad(usingGamepad, usingPlayStation);
+        }
+    }
+
     private bool WasAdvancePressed()
     {
         if (advanceAction != null && advanceAction.action != null)
@@ -625,6 +668,12 @@ public class DialogManager : MonoBehaviour
 
         Keyboard keyboard = Keyboard.current;
         if (keyboard != null && (keyboard.spaceKey.wasPressedThisFrame || keyboard.enterKey.wasPressedThisFrame))
+        {
+            return true;
+        }
+
+        Gamepad pad = Gamepad.current;
+        if (pad != null && pad.buttonSouth.wasPressedThisFrame)
         {
             return true;
         }
