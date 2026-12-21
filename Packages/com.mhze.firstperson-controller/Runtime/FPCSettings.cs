@@ -23,6 +23,12 @@ namespace MHZE.FirstPersonController
         public float crouchTransitionSpeed = 8f;
         public bool toggleCrouch = false;
 
+        [Header("Gamepad Toggles")]
+        [Tooltip("A gamepad press switches crouch on and off instead of holding it.")]
+        public bool toggleCrouchOnGamepad = true;
+        [Tooltip("A gamepad press switches sprint on until it is pressed again or the player stops moving.")]
+        public bool toggleSprintOnGamepad = true;
+
         [Header("Ground Check")]
         [Tooltip("Radius of the ground check sphere as a fraction of the capsule radius.")]
         [Range(0.1f, 1f)]

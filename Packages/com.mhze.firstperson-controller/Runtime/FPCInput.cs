@@ -41,10 +41,10 @@ namespace MHZE.FirstPersonController
         /// <summary>True on the frame the crouch button was pressed.</summary>
         public bool CrouchPressed { get; private set; }
 
-        /// <summary>True while the crouch button is held.</summary>
-        public bool CrouchHeld { get; private set; }
+        /// <summary>True while crouch is wanted: the button is held, or a gamepad toggle is on.</summary>
+        public bool CrouchHeld => crouchButtonHeld || crouchLatched;
 
-        /// <summary>True while the sprint button is held.</summary>
+        /// <summary>True while sprint is wanted: the button is held, or a gamepad toggle is on.</summary>
         public bool SprintHeld { get; private set; }
 
         /// <summary>Jump was released this frame.</summary>
@@ -52,6 +52,22 @@ namespace MHZE.FirstPersonController
 
         /// <summary>Crouch was released this frame.</summary>
         public bool CrouchReleased { get; private set; }
+
+        // --- Gamepad toggles --------------------------------------
+
+        /// <summary>A gamepad press switches crouch on and off; keyboard buttons stay as they are.</summary>
+        public bool toggleCrouchOnGamepad;
+
+        /// <summary>A gamepad press switches sprint on until it is pressed again or the player stops moving.</summary>
+        public bool toggleSprintOnGamepad;
+
+        private bool crouchButtonHeld;
+        private bool crouchLatched;
+        private bool sprintLatched;
+        private bool wasMoving;
+
+        private static bool IsPad(InputControl control) =>
+            control != null && (control.device is Gamepad || control.device is Joystick);
 
         // --- Input lock flags ------------------------------------
 
@@ -144,7 +160,7 @@ namespace MHZE.FirstPersonController
             }
 
             if (sprintAction != null)
-                SprintHeld = sprintEnabled && sprintAction.action.IsPressed();
+                PollSprint();
 
             if (jumpAction != null && jumpEnabled)
             {
@@ -166,6 +182,25 @@ namespace MHZE.FirstPersonController
                 }
                 CrouchReleased = crouchAction.action.WasReleasedThisFrame();
             }
+        }
+
+        private void PollSprint()
+        {
+            InputAction action = sprintAction.action;
+            bool toggled = toggleSprintOnGamepad && IsPad(action.activeControl);
+
+            // Stopping ends a toggled sprint; a press while standing still waits for the next move.
+            bool moving = MoveInput.sqrMagnitude > 0.01f;
+            if (wasMoving && !moving) sprintLatched = false;
+            wasMoving = moving;
+
+            if (sprintEnabled && action.WasPressedThisFrame())
+            {
+                sprintLatched = toggled && !sprintLatched;
+                if (sprintLatched) crouchLatched = false;
+            }
+
+            SprintHeld = sprintEnabled && (sprintLatched || (!toggled && action.IsPressed()));
         }
 
         /// <summary>
@@ -194,12 +229,16 @@ namespace MHZE.FirstPersonController
 
         private void OnCrouchStarted(InputAction.CallbackContext context)
         {
-            if (crouchEnabled) CrouchHeld = true;
+            if (!crouchEnabled) return;
+            bool toggled = toggleCrouchOnGamepad && IsPad(context.control);
+            crouchLatched = toggled && !crouchLatched;
+            crouchButtonHeld = !toggled;
+            sprintLatched = false;
         }
 
         private void OnCrouchCanceled(InputAction.CallbackContext context)
         {
-            if (crouchEnabled) CrouchHeld = false;
+            if (crouchEnabled) crouchButtonHeld = false;
         }
 
         private void ResetState()
@@ -209,7 +248,10 @@ namespace MHZE.FirstPersonController
             JumpPressed = false;
             JumpHeld = false;
             CrouchPressed = false;
-            CrouchHeld = false;
+            crouchButtonHeld = false;
+            crouchLatched = false;
+            sprintLatched = false;
+            wasMoving = false;
             SprintHeld = false;
             JumpReleased = false;
             CrouchReleased = false;

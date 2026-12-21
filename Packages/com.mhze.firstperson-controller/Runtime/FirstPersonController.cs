@@ -460,6 +460,8 @@ namespace MHZE.FirstPersonController
             bool held = IsBodyHeld;
 
             input.lookHeld = IsLookHeld;
+            input.toggleCrouchOnGamepad = settings.toggleCrouchOnGamepad && !settings.toggleCrouch;
+            input.toggleSprintOnGamepad = settings.toggleSprintOnGamepad;
             input.Poll();
             if (!held)
             {

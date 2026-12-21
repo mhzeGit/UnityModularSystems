@@ -16,6 +16,12 @@ non-pointer device, `FPCInput.LookFromStick`), the deflection is turned into a t
 runtime sensitivity multiplier. Invert-Y applies to both. An unlocked cursor relocks on a mouse click, the
 gamepad's south button, right trigger or a right-stick push.
 
+## Gamepad toggles (1.10.0)
+
+On a gamepad, crouch and sprint are toggles by default (`FPCSettings.toggleCrouchOnGamepad`,
+`toggleSprintOnGamepad`); keyboard buttons are unaffected. A toggled sprint ends on a second press,
+on crouch, or when the player stops moving. Pressing sprint also ends a toggled crouch.
+
 ## Scripted control
 
 - `ForceLookAt`, `StopForceLook`: turn the view toward a point or transform.
