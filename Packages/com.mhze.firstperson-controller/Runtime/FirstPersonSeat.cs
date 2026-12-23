@@ -148,8 +148,8 @@ namespace MHZE.FirstPersonController
         private IEnumerator SitRoutine(Transform seat, bool turnToSeat)
         {
             Vector3 from = controller.transform.position;
-            Quaternion fromRotation = controller.transform.rotation;
-            Quaternion toRotation = Quaternion.Euler(0f, seat.eulerAngles.y, 0f);
+            // He is turned by shares on top of his own look, so the mouse works all the while and nothing jumps back.
+            float turn = turnToSeat ? Mathf.DeltaAngle(controller.transform.eulerAngles.y, seat.eulerAngles.y) : 0f, turned = 0f;
             float drop = Mathf.Max(0f, standingEyeHeight - eyeHeightAboveSeat);
             float startOffset = controller.CameraHeightOffset;
 
@@ -159,14 +159,15 @@ namespace MHZE.FirstPersonController
                 Vector3 position = Vector3.Lerp(from, seat.position, k);
                 // A small hop so the body rises over the edge of the seat instead of through it.
                 position.y += Mathf.Sin(k * Mathf.PI) * 0.12f;
-                if (turnToSeat) controller.SetPositionAndRotation(position, Quaternion.Slerp(fromRotation, toRotation, k));
-                else controller.SetPosition(position);
+                controller.SetPosition(position);
+                controller.TurnView(turn * k - turned, 0f);
+                turned = turn * k;
                 controller.CameraHeightOffset = Mathf.Lerp(startOffset, -drop, k);
                 yield return null;
             }
 
-            if (turnToSeat) controller.SetPositionAndRotation(seat.position, toRotation);
-            else controller.SetPosition(seat.position);
+            controller.SetPosition(seat.position);
+            controller.TurnView(turn - turned, 0f);
             controller.CameraHeightOffset = -drop;
             _routine = null;
             Seated?.Invoke();

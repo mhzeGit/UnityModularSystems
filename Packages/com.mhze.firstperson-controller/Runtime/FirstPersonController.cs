@@ -49,7 +49,8 @@ namespace MHZE.FirstPersonController
         private FPCState currentState;
         private Transform cachedCameraPivot;
         private float standingCameraHeight;
-        private float currentFov;
+        private float currentFov, shownFov;
+        private bool fovTakenBack;
         private Vector3 lastPosition;           // for actual velocity measurement
         private float actualHorizontalSpeed;    // post-collision |v.xz|
         private float speedSampleDistance;
@@ -63,6 +64,8 @@ namespace MHZE.FirstPersonController
         private GameObject cameraSmoother;
         private Vector3 cameraSmoothPosition;   // without the head motion, which is added on top
         private Vector3 cameraSmoothVelocity, cameraSmoothTarget;
+        private int placedFrame = -10;          // the last frame a script placed the player in
+        private Vector3 cameraBehind;           // how far the eyes were behind a body that a script took hold of; they catch up
 
         // --- Context menu ----------------------------------------
 
@@ -173,9 +176,21 @@ namespace MHZE.FirstPersonController
 
         /// <summary>
         /// Roll of the view in degrees, added to the camera every frame without touching the look. Used by
-        /// scripted camera moves (banking, a knock); set it back to 0 afterwards.
+        /// scripted camera moves (banking, a knock); set it back to 0 afterwards. A roll that is still there when it is set to 0
+        /// levels out in a moment instead of jumping, unless the player is placed somewhere else (a cut).
         /// </summary>
-        public float CameraRoll { get; set; }
+        public float CameraRoll
+        {
+            get => cameraRoll;
+            set
+            {
+                if (value == 0f && Mathf.Abs(cameraRoll) > 0.5f) rollLeft += cameraRoll;
+                cameraRoll = value;
+            }
+        }
+        private float cameraRoll;
+        private float rollLeft, rollLeftRate;
+        private const float LevelSeconds = 0.11f;
 
         /// <summary>
         /// Scales the walk, run and crouch speed (1 = unchanged, 0 = no walking), for sticky or heavy ground. The
@@ -308,7 +323,13 @@ namespace MHZE.FirstPersonController
         /// <summary>Releases this owner's hold; the body moves again when no owner is left. Safe to call without a hold.</summary>
         public void ReleaseBody(object owner)
         {
-            if (owner != null && bodyHolds.Remove(owner) && bodyHolds.Count == 0) RestBody();
+            if (owner != null && bodyHolds.Remove(owner) && bodyHolds.Count == 0) FreeBody();
+        }
+
+        private void FreeBody()
+        {
+            RestBody();
+            KeepShownFov();
         }
 
         // --- Held look API ---------------------------------------
@@ -359,40 +380,39 @@ namespace MHZE.FirstPersonController
         /// </summary>
         public void SetPosition(Vector3 position)
         {
-            CutHeadMotionIfFar(position);
+            bool cut = TakeEyesAlong(position);
             movement?.Teleport(position, transform.rotation);
-            headbob?.Snap();
-            cameraEffects?.Snap();
-            SnapCameraSmoother();
-            lastPosition = transform.position; // avoid velocity spike after teleport
-            speedSampleDistance = 0f;
-            speedSampleTime = 0f;
+            Placed(cut);
         }
 
         public void SetRotation(Quaternion rotation)
         {
             movement?.Teleport(transform.position, rotation);
             look?.SyncWithTransform();
-            headbob?.Snap();
-            cameraEffects?.Snap();
-            SnapCameraSmoother();
+            RestCamera(false);
+            if (cameraSmoother != null) cameraSmoother.transform.rotation = ViewRotation();
         }
 
         public void SetPositionAndRotation(Vector3 position, Quaternion rotation)
         {
-            CutHeadMotionIfFar(position);
+            bool cut = TakeEyesAlong(position);
             movement?.Teleport(position, rotation);
             look?.SyncWithTransform();
-            headbob?.Snap();
-            cameraEffects?.Snap();
+            Placed(cut);
+        }
+
+        private void Placed(bool cut)
+        {
+            RestCamera(cut);
             SnapCameraSmoother();
-            lastPosition = transform.position;
+            lastPosition = transform.position; // avoid velocity spike after teleport
             speedSampleDistance = 0f;
             speedSampleTime = 0f;
         }
 
         public void EnableControls()
         {
+            if (!controlsEnabled) KeepShownFov();
             controlsEnabled = true;
             input?.Enable();
             if (!IsLookHeld) LockCursor();
@@ -404,8 +424,7 @@ namespace MHZE.FirstPersonController
             input?.Disable();
             UnlockCursor();
             StopForceMove();
-            headbob?.Snap();
-            cameraEffects?.Snap();
+            RestCamera(false);
         }
 
         public void EnableAllInputs(bool state) => input?.SetAllInputsEnabled(state);
@@ -511,6 +530,8 @@ namespace MHZE.FirstPersonController
         {
             StraightenPicture();
             if (settings == null || movement == null) return;
+            if (playerCamera != null) shownFov = playerCamera.fieldOfView; // of the last picture: nobody has set it this frame yet
+            fovTakenBack = false;
             if (!controlsEnabled)
             {
                 FadeHeadMotion();
@@ -535,7 +556,7 @@ namespace MHZE.FirstPersonController
             }
 
             if (bodyHolds.Count > 0 && bodyHolds.RemoveWhere(IsDestroyed) > 0 && bodyHolds.Count == 0)
-                RestBody();
+                FreeBody();
             bool held = IsBodyHeld;
 
             input.lookHeld = IsLookHeld;
@@ -583,17 +604,10 @@ namespace MHZE.FirstPersonController
                 movement.IsGrounded, movement.GetCrouchNormalized(), PlayerMovesAndLooks);
             ApplyCameraSmoothing();
 
-            if (!held)
-            {
-                if (cameraEffects != null)
-                    cameraEffects.Revert();
-
-                if (headbob != null && headMotion == null)
-                    headbob.Update(actualHorizontalSpeed, movement.IsGrounded, Time.deltaTime);
-
-                if (cameraEffects != null)
-                    cameraEffects.Apply(Time.deltaTime);
-            }
+            cameraEffects?.Revert();
+            if (!held && headbob != null && headMotion == null)
+                headbob.Update(actualHorizontalSpeed, movement.IsGrounded, Time.deltaTime);
+            cameraEffects?.Apply(Time.deltaTime); // of a held body only what is left of its last jump or landing
 
             UpdateState();
             input.ConsumeFrame();
@@ -732,12 +746,18 @@ namespace MHZE.FirstPersonController
             if (Time.deltaTime > 0f)
                 FPCHeadMotion.Follow(ref cameraSmoothPosition, ref cameraSmoothVelocity, cameraSmoothTarget, eyes, settings.cameraSmoothTime * 0.5f, Time.deltaTime);
             cameraSmoothTarget = eyes;
+            CatchUp();
+            if (rollLeft != 0f)
+            {
+                rollLeft = Mathf.SmoothDamp(rollLeft, 0f, ref rollLeftRate, LevelSeconds);
+                if (Mathf.Abs(rollLeft) < 0.01f) rollLeft = rollLeftRate = 0f;
+            }
 
-            cameraSmoother.transform.position = cameraSmoothPosition + HeadShift;
+            cameraSmoother.transform.position = cameraSmoothPosition + cameraBehind + HeadShift;
             cameraSmoother.transform.rotation = ViewRotation();
         }
 
-        private Quaternion ViewRotation() => cachedCameraPivot.rotation * Quaternion.Euler(0f, 0f, CameraRoll);
+        private Quaternion ViewRotation() => cachedCameraPivot.rotation * Quaternion.Euler(0f, 0f, cameraRoll + rollLeft);
 
         // --- Head motion -----------------------------------------
 
@@ -767,6 +787,7 @@ namespace MHZE.FirstPersonController
         private void OnBeforeRender()
         {
             StraightenPicture();
+            if (fovTakenBack && playerCamera != null) playerCamera.fieldOfView = currentFov;
             if (headMotion == null || playerCamera == null || !playerCamera.isActiveAndEnabled) return;
             // Switched off by a pause menu, the picture stays as it is; switched off while the game runs on, the motion fades.
             if (!isActiveAndEnabled && Time.deltaTime > 0f) FadeHeadMotion();
@@ -832,29 +853,86 @@ namespace MHZE.FirstPersonController
         private void FadeHeadMotion()
         {
             lastPosition = transform.position;
-            if (headMotion == null || cameraSmoother == null) return;
-            Vector3 shift = HeadShift;
-            ApplyHeadMotionStrength();
-            headMotion.Update(Time.deltaTime, Vector3.zero, 0f, transform.rotation, movement.IsGrounded, movement.GetCrouchNormalized(), false);
-            cameraSmoother.transform.position += HeadShift - shift;
+            if (cameraEffects != null && cameraEffects.IsRunning)
+            {
+                cameraEffects.Revert();
+                cameraEffects.Apply(Time.deltaTime);
+            }
+
+            if (cameraSmoother == null) return;
+            Vector3 shift = HeadShift + cameraBehind;
+            CatchUp();
+            if (headMotion != null)
+            {
+                ApplyHeadMotionStrength();
+                headMotion.Update(Time.deltaTime, Vector3.zero, 0f, transform.rotation, movement.IsGrounded, movement.GetCrouchNormalized(), false);
+            }
+
+            cameraSmoother.transform.position += HeadShift + cameraBehind - shift;
         }
 
-        // A script that walks the player along step by step keeps what is left of the motion fading; a jump elsewhere is a cut.
-        private void CutHeadMotionIfFar(Vector3 position)
+        // Before a script places the player. A jump elsewhere is a cut: nothing carries over. A script that walks him along step
+        // by step, or takes hold of him where he is, keeps the picture: the eyes, a little behind a moving body, catch up.
+        private bool TakeEyesAlong(Vector3 position)
         {
-            if (headMotion != null && (position - transform.position).sqrMagnitude > 1f) headMotion.Cut();
+            if ((position - transform.position).sqrMagnitude > 1f)
+            {
+                headMotion?.Cut();
+                cameraBehind = Vector3.zero;
+                rollLeft = rollLeftRate = 0f;
+                placedFrame = Time.frameCount;
+                return true;
+            }
+
+            // Once, as the script takes over. While it goes on placing him, frame by frame, the eyes are where it puts him: what a wall
+            // or another body pushes him in between must not shake the picture.
+            bool goesOn = Time.frameCount - placedFrame <= 1;
+            placedFrame = Time.frameCount;
+            if (!goesOn && cameraSmoother != null && cachedCameraPivot != null)
+                cameraBehind = Vector3.ClampMagnitude(cameraBehind + cameraSmoothPosition - cachedCameraPivot.position, 1f);
+            return false;
         }
 
-        // A body that starts or stops being held carries no speed, effect or measured motion across.
+        private void CatchUp()
+        {
+            if (cameraBehind == Vector3.zero) return;
+            cameraBehind *= Mathf.Exp(-Time.deltaTime / Mathf.Max(0.02f, settings.cameraSmoothTime));
+            if (cameraBehind.sqrMagnitude < 1e-7f) cameraBehind = Vector3.zero;
+        }
+
+        // The camera back in its place under the pivot. What shows of a jump or a landing is taken off first and put back on
+        // after, or it would be taken off twice and stay on the camera upside down.
+        private void RestCamera(bool cut)
+        {
+            cameraEffects?.Revert();
+            headbob?.Snap();
+            if (cameraEffects == null) return;
+            if (cut) cameraEffects.Snap();
+            else
+            {
+                cameraEffects.Rest();
+                cameraEffects.Apply(0f);
+            }
+        }
+
+        // A body that starts or stops being held carries no speed or measured motion across.
         private void RestBody()
         {
             movement?.StopMotion();
-            headbob?.Snap();
-            cameraEffects?.Snap();
+            RestCamera(false);
             lastPosition = transform.position;
             actualHorizontalSpeed = 0f;
             speedSampleDistance = 0f;
             speedSampleTime = 0f;
+        }
+
+        // A scripted moment may have zoomed, and puts the field of view back as it ends, before or after it lets go. From where the
+        // last picture was the speed effect eases on instead: in this frame's picture too.
+        private void KeepShownFov()
+        {
+            if (shownFov < 1f || playerCamera == null || !settings.enableFovSpeedEffect) return;
+            currentFov = shownFov;
+            fovTakenBack = true;
         }
 
         private static bool IsDestroyed(object owner) => owner is UnityEngine.Object o && o == null;
@@ -864,7 +942,7 @@ namespace MHZE.FirstPersonController
             if (cameraSmoother == null || cachedCameraPivot == null) return;
 
             cameraSmoothPosition = cameraSmoothTarget = cachedCameraPivot.position;
-            cameraSmoother.transform.position = cameraSmoothPosition + HeadShift;
+            cameraSmoother.transform.position = cameraSmoothPosition + cameraBehind + HeadShift;
             cameraSmoother.transform.rotation = ViewRotation();
             cameraSmoothVelocity = Vector3.zero;
         }

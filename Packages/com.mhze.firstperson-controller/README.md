@@ -81,7 +81,10 @@ Changed since 1.11.0: a profile made with it takes the new defaults (its old cur
 
 ## Scripted control
 
-- `ForceLookAt`, `StopForceLook`: turn the view toward a point or transform.
+- `ForceLookAt`, `StopForceLook`: turn the view toward a point or transform (measured from the player's feet), along `FPCSettings.forceLookCurve`
+  and with the speed the view already has. With a duration the player's own look adds on top all the while; without one the view is held until
+  `StopForceLook`, which lets it slow down instead of stopping dead and gives the look back at once.
+  `SetRotation` ends one with a duration. While the controls are off it does not turn him: use `TurnView` then.
 - `ForceMoveTo`, `StopForceMove`: walk the player to a position.
 - `SetPosition` moves the player and leaves the view alone (safe every frame while they look around);
   `SetRotation` and `SetPositionAndRotation` also set where they face.
@@ -91,9 +94,11 @@ Changed since 1.11.0: a profile made with it takes the new defaults (its old cur
   (answer buttons, a picker): look input is ignored and a click does not recapture the cursor; walking keeps
   working. The caller shows the cursor. The dialog package does this for its questions by itself.
 - `TurnView(yaw, pitch)` turns the view by a delta with the player's own look input added on top;
-  `CameraRoll` banks it. Together with `HoldBody` they drive a camera ride the player can still look around in.
+  `CameraRoll` banks it (set back to 0 it levels out in a moment). Together with `HoldBody` they drive a camera ride the player can still look around in.
 - `EnableControls` / `DisableControls` switch every input off or on (looking too).
 - `EnableMove`, `EnableRun`, `EnableJump`, `EnableCrouch`, `EnableLook` switch one input.
+- **No jumps at a hand-over.** When a script takes or places the player within a metre of where he is, the eyes catch up with the body, what shows
+  of a jump or a landing runs out, and the field of view goes on from the last picture. A `SetPosition` farther away is a cut: everything starts clean.
 - `CameraHeightOffset` raises or lowers the eyes (metres, negative lowers).
 - `SpeedMultiplier` scales walk, run and crouch speed (1 = unchanged), for sticky or heavy ground; the
   acceleration still applies, so a change eases in. Set it back to 1 afterwards.
@@ -111,7 +116,7 @@ orientation, discards pending rotation, and restores unrestricted looking withou
 `IsSoftLookLocked` reports whether a limit is active. A second owner cannot replace or release an
 active lock (`TryBeginSoftLookLock` returns false); repeating the same owner leaves its anchor intact.
 Forced look, teleport/synchronization and disabling the controller clear the lock so an old anchor
-cannot constrain a new scene position. A lock cannot start during forced look or its return.
+cannot constrain a new scene position. A lock cannot start while a forced look is still turning; one that has arrived hands over to it.
 Control disabling (for example pause) preserves the lock, and zero-time frames do not accumulate input.
 
 ## Seated posture

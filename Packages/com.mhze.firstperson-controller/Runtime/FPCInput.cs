@@ -66,6 +66,11 @@ namespace MHZE.FirstPersonController
         private bool sprintLatched;
         private bool wasMoving;
 
+        // When the pointer is caught again it jumps to the middle of the window, and Windows reports that as mouse movement.
+        private const int PointerJumpFrames = 2;
+        private int pointerJump = PointerJumpFrames;
+        private CursorLockMode pointerWas;
+
         private static bool IsPad(InputControl control) =>
             control != null && (control.device is Gamepad || control.device is Joystick);
 
@@ -99,6 +104,7 @@ namespace MHZE.FirstPersonController
 
         public void Enable()
         {
+            pointerJump = PointerJumpFrames;
             if (moveAction != null) moveAction.action.Enable();
             if (lookAction != null) lookAction.action.Enable();
 
@@ -157,6 +163,18 @@ namespace MHZE.FirstPersonController
                 InputDevice lookDevice = lookAction.action.activeControl?.device;
                 if (lookDevice != null)
                     LookFromStick = !(lookDevice is Pointer);
+
+                if (Cursor.lockState != pointerWas)
+                {
+                    pointerWas = Cursor.lockState;
+                    pointerJump = PointerJumpFrames;
+                }
+
+                if (pointerJump > 0)
+                {
+                    pointerJump--;
+                    if (!LookFromStick) LookInput = Vector2.zero;
+                }
             }
 
             if (sprintAction != null)

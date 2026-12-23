@@ -59,7 +59,12 @@ namespace MHZE.FirstPersonController
             new Keyframe(1f, 1f, 2f, 0f));
 
         [Header("Force Look")]
+        [Tooltip("Degrees a second a forced look turns on average: the angle divided by this is how long it takes.")]
         public float lookAtSpeed = 180f;
+        [Tooltip("How a forced look turns. x: 0..1 of its time, y: 0 = where the player looked, 1 = on the point. Flat at both ends, so it starts and stops without a jerk.")]
+        public AnimationCurve forceLookCurve = new AnimationCurve(
+            new Keyframe(0f, 0f, 0f, 0f),
+            new Keyframe(1f, 1f, 0f, 0f));
         public float returnSpeed = 120f;
         public float tolerance = 1f;
 

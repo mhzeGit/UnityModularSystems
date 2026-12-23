@@ -1,4 +1,4 @@
-// Handles all camera rotation logic. Accumulates mouse input into target yaw/pitch, applies sensitivity and vertical clamping, then smooths toward the target using exponential smoothing. Supports force-look that rotates the camera toward a world point, optionally for a duration then returns. Also provides methods for adding relative yaw/pitch, syncing from the transform, and calculating crouch camera offset.
+// Handles all camera rotation logic. Accumulates mouse input into target yaw/pitch, applies sensitivity and vertical clamping, then smooths toward the target using exponential smoothing. Supports force-look that turns the camera toward a world point along an editable curve, optionally for a duration, and lets go of it without a jump. Also provides methods for adding relative yaw/pitch, syncing from the transform, and calculating crouch camera offset.
 
 using UnityEngine;
 
@@ -18,16 +18,23 @@ namespace MHZE.FirstPersonController
         private float currentYaw;
         private float currentPitch;
 
-        // Force look state
+        // Force look state. The turn is added on top of the look in shares of what is still missing, so the player's own
+        // look (and a script that turns or places the player meanwhile) stays in it and the turn still ends on its point.
         private bool isForced;
-        private float targetForceYaw;
-        private float targetForcePitch;
+        private bool forceLocks;          // no duration: the view belongs to the caller until StopForceLook
+        private Vector2 forceTo;          // yaw, pitch to end on
+        private Vector2 forceOwn;         // degrees the player turned himself since it began
+        private Vector2 forceRate;        // degrees a second the turn moves the view now
+        private Vector2 forceEntryRate;   // the same when it began: what the view was doing already runs out under it
+        private float forceSeconds, forceAge, forceHeld;
+        private float? forceLookDuration;
         private float preForceYaw;
         private float preForcePitch;
-        private float forceLookTimer;
-        private float? forceLookDuration;
-        private bool returningFromForce;
-        private float returnTimer;
+
+        // What is left of a turn that was stopped on its way: it slows down instead of stopping dead.
+        private Vector2 leftRate;
+        private const float LeftSeconds = 0.06f;
+        private const float ShortestTurn = 0.2f; // seconds; a glance of a few degrees is not a jump either
 
         // Runtime look overrides (options menu). Default to the settings asset values.
         private float sensitivityMultiplier = 1f;
@@ -38,7 +45,8 @@ namespace MHZE.FirstPersonController
         private float softLockSmoothTime;
 
         public bool IsForced => isForced;
-        public bool IsReturning => returningFromForce;
+        /// <summary>A stopped force look is still slowing down (a few hundredths of a second; the player looks freely already).</summary>
+        public bool IsReturning => leftRate != Vector2.zero;
         public float Yaw => currentYaw;
         public float Pitch => currentPitch;
         public bool IsSoftLookLocked => softLockOwner != null;
@@ -63,14 +71,14 @@ namespace MHZE.FirstPersonController
             if (isForced)
             {
                 UpdateForcedLook(deltaTime);
-                return;
+                if (forceLocks) return;
+            }
+            else if (leftRate != Vector2.zero)
+            {
+                UpdateLeftOver(deltaTime);
             }
 
-            if (returningFromForce)
-            {
-                UpdateReturnFromForce(deltaTime);
-                return;
-            }
+            float yawBefore = currentYaw, pitchBefore = currentPitch;
 
             // --- Normal look: accumulate target ------------------
             Vector2 raw = input.LookInput;
@@ -112,6 +120,7 @@ namespace MHZE.FirstPersonController
 
             currentYaw = Mathf.LerpAngle(currentYaw, targetYaw, smoothFactor);
             currentPitch = Mathf.Lerp(currentPitch, targetPitch, smoothFactor);
+            if (isForced) forceOwn += new Vector2(Mathf.DeltaAngle(yawBefore, currentYaw), currentPitch - pitchBefore);
 
             ApplyRotation();
         }
@@ -133,61 +142,74 @@ namespace MHZE.FirstPersonController
 
         private void UpdateForcedLook(float deltaTime)
         {
-            currentYaw = Mathf.MoveTowardsAngle(currentYaw, targetForceYaw,
-                settings.lookAtSpeed * deltaTime);
-            currentPitch = Mathf.MoveTowards(currentPitch, targetForcePitch,
-                settings.lookAtSpeed * deltaTime);
-            currentPitch = Mathf.Clamp(currentPitch, settings.verticalRange.x, settings.verticalRange.y);
-
-            // Keep target in sync so when forced look ends, the transition is smooth
-            targetYaw = currentYaw;
-            targetPitch = currentPitch;
-
-            ApplyRotation();
-
-            float yawDiff = Mathf.DeltaAngle(currentYaw, targetForceYaw);
-            float pitchDiff = targetForcePitch - currentPitch;
-            bool arrived = Mathf.Abs(yawDiff) <= settings.tolerance
-                        && Mathf.Abs(pitchDiff) <= settings.tolerance;
-
-            if (arrived)
+            if (deltaTime <= 0f) return;
+            if (forceAge < forceSeconds)
             {
-                currentYaw = targetForceYaw;
-                currentPitch = targetForcePitch;
+                AnimationCurve curve = settings.forceLookCurve;
+                float from = forceAge / forceSeconds;
+                forceAge = Mathf.Min(forceSeconds, forceAge + deltaTime);
+                float to = forceAge / forceSeconds;
+                float done = Progress(curve, from), now = to >= 1f ? 1f : Progress(curve, to);
+
+                Vector2 missing = new Vector2(
+                    Mathf.DeltaAngle(currentYaw, forceTo.x + forceOwn.x),
+                    forceTo.y + forceOwn.y - currentPitch);
+                float share = to >= 1f || done >= 0.9999f ? 1f : (now - done) / (1f - done);
+                // What the view was doing when the turn began runs out along x (1 - x)^2, which starts at that speed and ends still.
+                Vector2 entry = forceEntryRate * forceSeconds;
+                Vector2 still = entry * Entry(from); // of the way already gone, this is only borrowed
+                Vector2 step = (missing + still) * share + entry * (Entry(to) - Entry(from));
+                if (to >= 1f) step = missing;
+                Add(step);
+                forceRate = step / deltaTime;
+            }
+            else
+            {
+                forceRate = Vector2.zero;
+                forceHeld += deltaTime;
+                if (forceLookDuration.HasValue && forceHeld >= forceLookDuration.Value)
+                    isForced = false;
+            }
+
+            if (forceLocks)
+            {
                 targetYaw = currentYaw;
                 targetPitch = currentPitch;
-                ApplyRotation();
-
-                if (forceLookDuration.HasValue)
-                {
-                    forceLookTimer += deltaTime;
-                    if (forceLookTimer >= forceLookDuration.Value)
-                        StartReturnFromForce();
-                }
             }
-        }
-
-        private void UpdateReturnFromForce(float deltaTime)
-        {
-            returnTimer -= deltaTime;
-            float t = Mathf.Clamp01(1f - (returnTimer / 0.3f));
-
-            currentYaw = Mathf.LerpAngle(currentYaw, preForceYaw, t);
-            currentPitch = Mathf.Lerp(currentPitch, preForcePitch, t);
-
-            targetYaw = currentYaw;
-            targetPitch = currentPitch;
 
             ApplyRotation();
-
-            if (t >= 1f || returnTimer <= 0f)
-            {
-                returningFromForce = false;
-                // Reset to the natural position
-                currentYaw = targetYaw;
-                currentPitch = targetPitch;
-            }
         }
+
+        private void UpdateLeftOver(float deltaTime)
+        {
+            if (deltaTime <= 0f) return;
+            float left = Mathf.Exp(-deltaTime / LeftSeconds);
+            Add(leftRate * (LeftSeconds * (1f - left)));
+            leftRate *= left;
+            if (leftRate.sqrMagnitude < 1f) leftRate = Vector2.zero;
+        }
+
+        // Turns the shown view and what the player is still turning towards together.
+        private void Add(Vector2 degrees)
+        {
+            float min = settings.verticalRange.x, max = settings.verticalRange.y;
+            targetYaw += degrees.x;
+            currentYaw += degrees.x;
+            targetPitch = Mathf.Clamp(targetPitch + degrees.y, min, max);
+            currentPitch = Mathf.Clamp(currentPitch + degrees.y, min, max);
+        }
+
+        private static float Progress(AnimationCurve curve, float x)
+            => curve != null && curve.length > 1 ? curve.Evaluate(x) : x * x * (3f - 2f * x);
+
+        private static float Entry(float x) => x * (1f - x) * (1f - x);
+
+        // How long it takes at least, so that neither the turn (from rest, eased) nor the turn it cuts short is braked harder than
+        // this many degrees a second, each second: 0.75 degrees between two pictures at 60 a second.
+        private const float Gentle = 2700f;
+
+        private static float GentleSeconds(float angle, float rate)
+            => (4f * rate + Mathf.Sqrt(16f * rate * rate + 24f * angle * Gentle)) / (2f * Gentle);
 
         // --- Public API ------------------------------------------
 
@@ -200,7 +222,9 @@ namespace MHZE.FirstPersonController
             if (!(smoothTime >= 0 && smoothTime < float.PositiveInfinity))
                 throw new System.ArgumentOutOfRangeException(nameof(smoothTime));
             if (IsSoftLookLocked) return ReferenceEquals(softLockOwner, owner);
-            if (isForced || returningFromForce) return false;
+            if (isForced && forceAge < forceSeconds) return false;
+            isForced = false; // a look that has arrived hands over to the lock
+            forceRate = leftRate = Vector2.zero;
             softLockOwner = owner;
             softLockCenter = new Vector2(currentYaw, currentPitch);
             softLockLimits = angleLimits;
@@ -258,24 +282,45 @@ namespace MHZE.FirstPersonController
             invertYOverride = null;
         }
 
+        /// <summary>
+        /// Turns the view to a point along <see cref="FPCSettings.forceLookCurve"/>, from where it is and with the speed it has.
+        /// </summary>
+        /// <param name="worldPoint">Measured from the player's feet, not his eyes.</param>
+        /// <param name="duration">Seconds the look counts as forced after it has arrived. The player's own look adds on top all the
+        /// while. Null: the view is held, without the player's look, until <see cref="StopForceLook"/>.</param>
+        /// <param name="speed">Degrees a second on average; null the settings' <c>lookAtSpeed</c>.</param>
         public void ForceLookAt(Vector3 worldPoint, float? duration = null, float? speed = null)
         {
             Vector3 dirToTarget = worldPoint - driver.Transform.position;
             if (dirToTarget.sqrMagnitude < 0.001f) return;
 
-            ClearSoftLookLock();
+            if (IsSoftLookLocked) ClearSoftLookLock();
 
             dirToTarget.Normalize();
 
             preForceYaw = currentYaw;
             preForcePitch = currentPitch;
+            forceEntryRate = isForced ? forceRate : leftRate;
+            leftRate = Vector2.zero;
+            forceLocks = !duration.HasValue;
+            if (forceLocks) // his own turn is taken over with its speed, too
+            {
+                float smooth = Mathf.Max(settings.smoothTime, 0.001f);
+                forceEntryRate += Vector2.ClampMagnitude(new Vector2(Mathf.DeltaAngle(currentYaw, targetYaw), targetPitch - currentPitch) / smooth, 400f);
+                targetYaw = currentYaw;
+                targetPitch = currentPitch;
+            }
 
-            targetForceYaw = Mathf.Atan2(dirToTarget.x, dirToTarget.z) * Mathf.Rad2Deg;
-            targetForcePitch = -Mathf.Asin(Mathf.Clamp(dirToTarget.y, -1f, 1f)) * Mathf.Rad2Deg;
+            forceTo = new Vector2(
+                Mathf.Atan2(dirToTarget.x, dirToTarget.z) * Mathf.Rad2Deg,
+                Mathf.Clamp(-Mathf.Asin(Mathf.Clamp(dirToTarget.y, -1f, 1f)) * Mathf.Rad2Deg, settings.verticalRange.x, settings.verticalRange.y));
+            forceOwn = Vector2.zero;
+            float angle = Mathf.Max(Mathf.Abs(Mathf.DeltaAngle(currentYaw, forceTo.x)), Mathf.Abs(forceTo.y - currentPitch));
+            forceSeconds = Mathf.Max(ShortestTurn, angle / Mathf.Max(1f, speed ?? settings.lookAtSpeed), GentleSeconds(angle, forceEntryRate.magnitude));
+            forceAge = 0f;
+            forceHeld = 0f;
 
             isForced = true;
-            returningFromForce = false;
-            forceLookTimer = 0f;
             forceLookDuration = duration;
         }
 
@@ -285,28 +330,34 @@ namespace MHZE.FirstPersonController
             ForceLookAt(target.position, duration, speed);
         }
 
+        /// <summary>
+        /// Ends a forced look where the view is now: the player looks freely at once, and a turn that was still under way slows
+        /// down on top of that. With <paramref name="snapBack"/> the view jumps back to where it was before (for real cuts only).
+        /// </summary>
         public void StopForceLook(bool snapBack = false)
         {
-            if (!isForced && !returningFromForce) return;
+            if (!isForced && !IsReturning) return;
 
             if (snapBack)
             {
-                currentYaw = preForceYaw;
-                currentPitch = preForcePitch;
-                targetYaw = currentYaw;
-                targetPitch = currentPitch;
-                isForced = false;
-                returningFromForce = false;
-                ApplyRotation();
+                if (isForced)
+                {
+                    currentYaw = preForceYaw;
+                    currentPitch = preForcePitch;
+                    targetYaw = currentYaw;
+                    targetPitch = currentPitch;
+                    ApplyRotation();
+                }
+
+                leftRate = Vector2.zero;
             }
             else if (isForced)
             {
-                StartReturnFromForce();
+                leftRate = forceRate;
             }
-            else
-            {
-                returningFromForce = false;
-            }
+
+            isForced = false;
+            forceRate = Vector2.zero;
         }
 
         /// <summary>
@@ -339,9 +390,20 @@ namespace MHZE.FirstPersonController
             ApplyRotation();
         }
 
+        /// <summary>
+        /// The look goes on from the body's yaw and the camera pivot's pitch as they are now. A forced look with a duration ends:
+        /// it was meant for the view before, and one asked for while the controls were off would turn the player long after.
+        /// </summary>
         public void SyncWithTransform()
         {
             softLockOwner = null;
+            leftRate = Vector2.zero;
+            if (isForced && !forceLocks)
+            {
+                isForced = false;
+                forceRate = Vector2.zero;
+            }
+
             Vector3 camAngles = cameraTransform.localEulerAngles;
             currentPitch = camAngles.x > 180f ? camAngles.x - 360f : camAngles.x;
             currentYaw = driver.Transform.eulerAngles.y;
@@ -363,17 +425,6 @@ namespace MHZE.FirstPersonController
         {
             driver.SetRotation(Quaternion.Euler(0f, currentYaw, 0f));
             cameraTransform.localRotation = Quaternion.Euler(currentPitch, 0f, 0f);
-        }
-
-        private void StartReturnFromForce()
-        {
-            if (!isForced) return;
-
-            preForceYaw = currentYaw;
-            preForcePitch = currentPitch;
-            isForced = false;
-            returningFromForce = true;
-            returnTimer = 0.3f;
         }
     }
 }
