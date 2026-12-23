@@ -112,53 +112,45 @@ public class NoSnapTests
         Assert.That(look.IsReturning, Is.False);
     }
 
-    [Test]
-    public void EffectCutShortRunsOutAndLeavesNothing()
+    private FPCCameraEffects Effects()
     {
         settings.landingEffectDuration = 0.7f;
         settings.landingPitchCurve = new AnimationCurve(new Keyframe(0f, 0f, 0f, 0f), new Keyframe(0.26f, 8f, 0f, 0f), new Keyframe(1f, 0f, 0f, 0f));
-        var effects = new FPCCameraEffects(eyes.transform, settings);
+        settings.landingPositionCurve = new AnimationCurve(new Keyframe(0f, 0f, 0f, 0f), new Keyframe(0.26f, -0.2f, 0f, 0f), new Keyframe(1f, 0f, 0f, 0f));
+        return new FPCCameraEffects(settings);
+    }
+
+    [Test]
+    public void EffectCutShortRunsOutAndLeavesNothing()
+    {
+        FPCCameraEffects effects = Effects();
         effects.TriggerLanding(5f);
-        for (int i = 0; i < 10; i++) { effects.Revert(); effects.Apply(1f / 60f); }
-        Quaternion shown = eyes.transform.localRotation;
-        Assert.That(Quaternion.Angle(shown, Quaternion.identity), Is.GreaterThan(2f));
+        for (int i = 0; i < 10; i++) effects.Update(1f / 60f);
+        Vector3 turn = effects.Turn, move = effects.Move;
+        Assert.That(turn.x, Is.GreaterThan(2f));
 
         // What the controller does when a scene takes the body or places the player where he is.
-        effects.Revert();
-        eyes.transform.localRotation = Quaternion.identity;
         effects.Rest();
-        effects.Apply(0f);
-        Assert.That(Quaternion.Angle(shown, eyes.transform.localRotation), Is.LessThan(.05f));
-        for (int i = 0; i < 40; i++) { effects.Revert(); effects.Apply(1f / 60f); }
-        Assert.That(Quaternion.Angle(eyes.transform.localRotation, Quaternion.identity), Is.LessThan(.01f));
+        Assert.That(effects.Turn, Is.EqualTo(turn));
+        effects.Update(1e-4f);
+        Assert.That((effects.Turn - turn).magnitude, Is.LessThan(.05f));
+        Assert.That((effects.Move - move).magnitude, Is.LessThan(.005f));
+        for (int i = 0; i < 40; i++) effects.Update(1f / 60f);
+        Assert.That(effects.Turn, Is.EqualTo(Vector3.zero));
+        Assert.That(effects.Move, Is.EqualTo(Vector3.zero));
         Assert.That(effects.IsRunning, Is.False);
     }
 
     [Test]
-    public void ManyLandingsLeaveNoTilt()
+    public void CutTakesTheEffectOffAtOnce()
     {
-        settings.landingEffectDuration = 0.7f;
-        settings.landingPitchCurve = new AnimationCurve(new Keyframe(0f, 0f, 0f, 0f), new Keyframe(0.26f, 8f, 0f, 0f), new Keyframe(1f, 0f, 0f, 0f));
-        var effects = new FPCCameraEffects(eyes.transform, settings);
-        for (int landing = 0; landing < 20; landing++)
-        {
-            effects.TriggerLanding(5f);
-            for (int i = 0; i < 60; i++) { effects.Revert(); effects.Apply(1f / 60f); }
-        }
-
-        Assert.That(eyes.transform.localRotation.x, Is.EqualTo(0f).Within(1e-6f));
-        Assert.That(eyes.transform.localPosition, Is.EqualTo(Vector3.zero));
-    }
-
-    [Test]
-    public void RevertLeavesAPoseSomebodyElseHasSet()
-    {
-        settings.landingPitchCurve = AnimationCurve.Constant(0f, 1f, 5f);
-        var effects = new FPCCameraEffects(eyes.transform, settings);
+        FPCCameraEffects effects = Effects();
+        effects.TriggerJump();
         effects.TriggerLanding(5f);
-        effects.Apply(1f / 60f);
-        eyes.transform.localRotation = Quaternion.Euler(0f, 0f, 80f);
-        effects.Revert();
-        Assert.That(Quaternion.Angle(eyes.transform.localRotation, Quaternion.Euler(0f, 0f, 80f)), Is.LessThan(.01f));
+        for (int i = 0; i < 10; i++) effects.Update(1f / 60f);
+        effects.Snap();
+        Assert.That(effects.Move, Is.EqualTo(Vector3.zero));
+        Assert.That(effects.Turn, Is.EqualTo(Vector3.zero));
+        Assert.That(effects.IsRunning, Is.False);
     }
 }

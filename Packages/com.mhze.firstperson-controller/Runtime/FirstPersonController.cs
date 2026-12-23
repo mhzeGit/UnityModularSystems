@@ -297,7 +297,11 @@ namespace MHZE.FirstPersonController
         /// taking it from the player: their own look input adds on top. A scripted camera passes the change
         /// since the last frame, after <see cref="HoldBody"/>.
         /// </summary>
-        public void TurnView(float yawDegrees, float pitchDegrees) => look?.Turn(yawDegrees, pitchDegrees);
+        public void TurnView(float yawDegrees, float pitchDegrees)
+        {
+            look?.Turn(yawDegrees, pitchDegrees);
+            if (!controlsEnabled && cameraSmoother != null) cameraSmoother.transform.rotation = ViewRotation(); // nothing else would show it then
+        }
 
         // --- Held body API ---------------------------------------
 
@@ -602,12 +606,10 @@ namespace MHZE.FirstPersonController
             ApplyHeadMotionStrength();
             headMotion?.Update(Time.deltaTime, held ? Vector3.zero : Walked(displacement), held ? 0f : displacement.y, transform.rotation,
                 movement.IsGrounded, movement.GetCrouchNormalized(), PlayerMovesAndLooks);
-            ApplyCameraSmoothing();
-
-            cameraEffects?.Revert();
             if (!held && headbob != null && headMotion == null)
                 headbob.Update(actualHorizontalSpeed, movement.IsGrounded, Time.deltaTime);
-            cameraEffects?.Apply(Time.deltaTime); // of a held body only what is left of its last jump or landing
+            cameraEffects?.Update(Time.deltaTime); // of a held body only what is left of its last jump or landing
+            ApplyCameraSmoothing();
 
             UpdateState();
             input.ConsumeFrame();
@@ -707,10 +709,10 @@ namespace MHZE.FirstPersonController
             look = new FPCLook(driver, cachedCameraPivot, settings);
             forceLook = new FPCForceLook(look, settings);
             forceMove = new FPCForceMove(movement, settings);
-            headbob = new FPCHeadbob(playerCamera.transform, settings.headbobSettings);
+            headbob = new FPCHeadbob(settings.headbobSettings);
             if (settings.headMotion != null)
                 headMotion = new FPCHeadMotion(settings.headMotion);
-            cameraEffects = new FPCCameraEffects(playerCamera.transform, settings);
+            cameraEffects = new FPCCameraEffects(settings);
 
             movement.OnCrouchStarted += () => OnCrouchStarted?.Invoke();
             movement.OnCrouchEnded   += () => OnCrouchEnded?.Invoke();
@@ -753,11 +755,22 @@ namespace MHZE.FirstPersonController
                 if (Mathf.Abs(rollLeft) < 0.01f) rollLeft = rollLeftRate = 0f;
             }
 
-            cameraSmoother.transform.position = cameraSmoothPosition + cameraBehind + HeadShift;
+            cameraSmoother.transform.position = cameraSmoothPosition + ViewShift;
             cameraSmoother.transform.rotation = ViewRotation();
         }
 
-        private Quaternion ViewRotation() => cachedCameraPivot.rotation * Quaternion.Euler(0f, 0f, cameraRoll + rollLeft);
+        // The object that carries the camera gets its whole pose from here, anew every frame: the look, and on top of it all this controller
+        // adds. The camera's own local pose belongs to others (a script that pushes it back for a shot, a scene that poses it): writing effects
+        // there means taking them off again, and whoever moves the camera in between makes that go wrong and add up.
+        private Quaternion ViewRotation() => PlainView * EffectTurn;
+
+        private Vector3 ViewShift => cameraBehind + HeadShift + EffectShift;
+
+        private Quaternion PlainView => cachedCameraPivot.rotation * Quaternion.Euler(0f, 0f, cameraRoll + rollLeft);
+
+        private Quaternion EffectTurn => (headbob != null ? headbob.Turn : Quaternion.identity) * (cameraEffects != null ? Quaternion.Euler(cameraEffects.Turn) : Quaternion.identity);
+
+        private Vector3 EffectShift => PlainView * ((headbob != null ? headbob.Move : Vector3.zero) + (cameraEffects != null ? cameraEffects.Move : Vector3.zero));
 
         // --- Head motion -----------------------------------------
 
@@ -853,14 +866,15 @@ namespace MHZE.FirstPersonController
         private void FadeHeadMotion()
         {
             lastPosition = transform.position;
-            if (cameraEffects != null && cameraEffects.IsRunning)
-            {
-                cameraEffects.Revert();
-                cameraEffects.Apply(Time.deltaTime);
-            }
-
-            if (cameraSmoother == null) return;
-            Vector3 shift = HeadShift + cameraBehind;
+            if (cameraSmoother == null || cachedCameraPivot == null) return;
+            Vector3 shift = ViewShift;
+            Quaternion turn = EffectTurn;
+            Transform eyes = playerCamera != null ? playerCamera.transform : null, carrier = cameraSmoother.transform;
+            // A scene has put the camera somewhere else: what runs out here must not move it there. A small push on it is no such scene.
+            bool posed = eyes != null && (eyes.localPosition.sqrMagnitude > 0.25f || Quaternion.Angle(eyes.localRotation, Quaternion.identity) > 30f);
+            Vector3 posedAt = posed ? eyes.position : Vector3.zero;
+            Quaternion posedTo = posed ? eyes.rotation : Quaternion.identity;
+            if (cameraEffects != null && cameraEffects.IsRunning) cameraEffects.Update(Time.deltaTime);
             CatchUp();
             if (headMotion != null)
             {
@@ -868,7 +882,11 @@ namespace MHZE.FirstPersonController
                 headMotion.Update(Time.deltaTime, Vector3.zero, 0f, transform.rotation, movement.IsGrounded, movement.GetCrouchNormalized(), false);
             }
 
-            cameraSmoother.transform.position += HeadShift + cameraBehind - shift;
+            Vector3 less = ViewShift - shift;
+            Quaternion now = EffectTurn;
+            if (less.Equals(Vector3.zero) && now.Equals(turn)) return; // exactly: == lets a tenth of a degree pass, and it would stay
+            carrier.SetPositionAndRotation(carrier.position + less, carrier.rotation * Quaternion.Inverse(turn) * now);
+            if (posed) eyes.SetPositionAndRotation(posedAt, posedTo);
         }
 
         // Before a script places the player. A jump elsewhere is a cut: nothing carries over. A script that walks him along step
@@ -900,19 +918,13 @@ namespace MHZE.FirstPersonController
             if (cameraBehind.sqrMagnitude < 1e-7f) cameraBehind = Vector3.zero;
         }
 
-        // The camera back in its place under the pivot. What shows of a jump or a landing is taken off first and put back on
-        // after, or it would be taken off twice and stay on the camera upside down.
+        // The player no longer walks, jumps or lands by himself: what shows of it runs out, after a cut it is gone at once.
         private void RestCamera(bool cut)
         {
-            cameraEffects?.Revert();
             headbob?.Snap();
             if (cameraEffects == null) return;
             if (cut) cameraEffects.Snap();
-            else
-            {
-                cameraEffects.Rest();
-                cameraEffects.Apply(0f);
-            }
+            else cameraEffects.Rest();
         }
 
         // A body that starts or stops being held carries no speed or measured motion across.
@@ -942,7 +954,7 @@ namespace MHZE.FirstPersonController
             if (cameraSmoother == null || cachedCameraPivot == null) return;
 
             cameraSmoothPosition = cameraSmoothTarget = cachedCameraPivot.position;
-            cameraSmoother.transform.position = cameraSmoothPosition + cameraBehind + HeadShift;
+            cameraSmoother.transform.position = cameraSmoothPosition + ViewShift;
             cameraSmoother.transform.rotation = ViewRotation();
             cameraSmoothVelocity = Vector3.zero;
         }

@@ -51,6 +51,9 @@ Assign an `FPCHeadMotionProfile` (**Create > First Person Controller > Head Moti
   step into `up` (lowest about 0.07 s after the foot) and leave the four landing numbers at 0. `settleSeconds` lets the steps die down slowly when he stops.
 - **Long frames**: after one longer than `longestFrame` the head goes on from where the picture was. The camera follows the body evenly at frames of any length.
 - Landing on the ground again within `FPCSettings.landingAgainSeconds` (running down stairs) keeps `landingAgainShare` of the landing effect and blends with the last one.
+- **The camera's own local pose is yours.** All this controller adds (steps, landings, tilt) sits on the object that carries the camera, written anew every
+  frame. A script may push the camera itself for a while (`localPosition += blow`, later `-= blow`: a shot, a hit) or pose it, at any moment of the frame,
+  also while he lands or is placed somewhere: nothing is left behind. Where he looks without all that: the body's yaw and the camera pivot's pitch.
 - **The aim stays true.** The position is on the camera all the time; nod, turn and lean are on it only while the picture is
   drawn (`Application.onBeforeRender` to the end of rendering). Rays, shots and scripts that read or pose the camera meet the look the
   player chose. That point moves a little in the picture: add `AimOnScreen` (half screen heights from the middle) to a

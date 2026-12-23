@@ -1,4 +1,4 @@
-// Procedural headbob that oscillates the camera position and rotation using sine waves. Supports multiple speed-based presets that blend smoothly between each other. Each preset defines per-axis frequency, amplitude, and phase offset for both position and rotation. Returns to the default pose when speed is below the threshold or headbob is disabled globally.
+// Procedural headbob that oscillates the view's position and rotation using sine waves (Move, Turn; the controller puts them on the object that carries the camera, never on the camera itself). Supports multiple speed-based presets that blend smoothly between each other. Each preset defines per-axis frequency, amplitude, and phase offset for both position and rotation. Returns to the default pose when speed is below the threshold or headbob is disabled globally.
 
 using UnityEngine;
 
@@ -6,10 +6,13 @@ namespace MHZE.FirstPersonController
 {
     public class FPCHeadbob
     {
-        private readonly Transform cameraTransform;
         private readonly FPCHeadbobSettings settings;
-        private readonly Vector3 defaultLocalPosition;
-        private readonly Quaternion defaultLocalRotation;
+
+        /// <summary>How far the bob moves the view now, in its own axes (metres).</summary>
+        public Vector3 Move { get; private set; }
+
+        /// <summary>How far it turns it now.</summary>
+        public Quaternion Turn { get; private set; } = Quaternion.identity;
 
         private Vector3 positionPhase;
         private Vector3 rotationPhase;
@@ -23,12 +26,9 @@ namespace MHZE.FirstPersonController
         private Vector3 currentPositionAmplitude;
         private Vector3 currentRotationAmplitude;
 
-        public FPCHeadbob(Transform cameraTransform, FPCHeadbobSettings settings)
+        public FPCHeadbob(FPCHeadbobSettings settings)
         {
-            this.cameraTransform = cameraTransform;
             this.settings = settings;
-            this.defaultLocalPosition = cameraTransform.localPosition;
-            this.defaultLocalRotation = cameraTransform.localRotation;
 
             if (settings != null && settings.presets.Count > 0)
             {
@@ -67,8 +67,8 @@ namespace MHZE.FirstPersonController
                 rotationPhase.y += currentRotationFrequency.y * deltaTime;
                 rotationPhase.z += currentRotationFrequency.z * deltaTime;
 
-                cameraTransform.localPosition = defaultLocalPosition + CalculatePositionOffset() * bobIntensity;
-                cameraTransform.localRotation = defaultLocalRotation * Quaternion.Euler(CalculateRotationOffset() * bobIntensity);
+                Move = CalculatePositionOffset() * bobIntensity;
+                Turn = Quaternion.Euler(CalculateRotationOffset() * bobIntensity);
             }
             else if (HasOffset())
             {
@@ -116,8 +116,8 @@ namespace MHZE.FirstPersonController
             positionPhase = Vector3.zero;
             rotationPhase = Vector3.zero;
             bobIntensity = 0f;
-            cameraTransform.localPosition = defaultLocalPosition;
-            cameraTransform.localRotation = defaultLocalRotation;
+            Move = Vector3.zero;
+            Turn = Quaternion.identity;
 
             if (settings != null && settings.presets.Count > 0)
             {
@@ -128,15 +128,14 @@ namespace MHZE.FirstPersonController
 
         private bool HasOffset()
         {
-            return Vector3.Distance(cameraTransform.localPosition, defaultLocalPosition) > 0.0001f
-                || Quaternion.Angle(cameraTransform.localRotation, defaultLocalRotation) > 0.01f;
+            return Move != Vector3.zero || Turn != Quaternion.identity;
         }
 
         private void ReturnToDefault(float deltaTime)
         {
             float t = Mathf.Clamp01(settings.smoothing * deltaTime);
-            cameraTransform.localPosition = Vector3.Lerp(cameraTransform.localPosition, defaultLocalPosition, t);
-            cameraTransform.localRotation = Quaternion.Slerp(cameraTransform.localRotation, defaultLocalRotation, t);
+            Move = Move.sqrMagnitude < 1e-8f ? Vector3.zero : Vector3.Lerp(Move, Vector3.zero, t);
+            Turn = Quaternion.Angle(Turn, Quaternion.identity) < 0.2f ? Quaternion.identity : Quaternion.Slerp(Turn, Quaternion.identity, t);
         }
 
         private void InterpolateTowards(FPCHeadbobPreset target, float deltaTime)
