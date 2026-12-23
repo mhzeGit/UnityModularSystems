@@ -140,6 +140,7 @@ namespace MHZE.WallBreak
         float lastPuffTime, lastThudTime;
 
         static Texture2D crackMask, puffMask;
+        static Material puffMaterial; // every puff of dust looks the same: one material for all of them
 
         /// <summary>Whether settled pieces keep blocking the player (see Solid Rubble).</summary>
         internal bool SolidRubble => solidRubble;
@@ -167,6 +168,20 @@ namespace MHZE.WallBreak
         {
             if (crackMaterial != null) Destroy(crackMaterial);
             for (int i = 0; i < debris.Count; i++) if (debris[i] != null) Destroy(debris[i]);
+            DestroyRemainder();
+            if (crackObject != null) Destroy(crackObject);
+            if (crack != null && crack.mesh != null) Destroy(crack.mesh);
+        }
+
+        // What is left standing, with the mesh built for it.
+        void DestroyRemainder()
+        {
+            if (remainder == null) return;
+            if (remainderFilter.sharedMesh != null) Destroy(remainderFilter.sharedMesh);
+            Destroy(remainder);
+            remainder = null;
+            remainderFilter = null;
+            remainderCollider = null;
         }
 
         void CacheComponents()
@@ -262,7 +277,7 @@ namespace MHZE.WallBreak
             if (collapse != null) { StopCoroutine(collapse); collapse = null; }
             for (int i = 0; i < debris.Count; i++) if (debris[i] != null) Destroy(debris[i]);
             debris.Clear();
-            if (remainder != null) { Destroy(remainder); remainder = null; remainderFilter = null; remainderCollider = null; }
+            DestroyRemainder();
             if (wallRenderer != null) wallRenderer.enabled = true;
             if (colliderWasEnabled != null) RestoreColliders();
             if (fracture != null) for (int i = 0; i < fracture.cells.Length; i++) fracture.cells[i].released = false;
@@ -628,6 +643,7 @@ namespace MHZE.WallBreak
 
             var d = go.AddComponent<WallDebris>();
             d.owner = this;
+            d.mesh = mesh;
             d.lifetime = life;
             debris.Add(go);
             return go;
@@ -735,7 +751,8 @@ namespace MHZE.WallBreak
             sol.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0f, 0.5f, 1f, 1.6f));
 
             var pr = go.GetComponent<ParticleSystemRenderer>();
-            pr.sharedMaterial = MakeSoftMaterial(GetPuffMask(), Color.white);
+            if (puffMaterial == null) puffMaterial = MakeSoftMaterial(GetPuffMask(), Color.white);
+            pr.sharedMaterial = puffMaterial;
             pr.shadowCastingMode = ShadowCastingMode.Off;
             pr.receiveShadows = false;
             ps.Play();

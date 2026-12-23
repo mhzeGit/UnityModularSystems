@@ -10,6 +10,7 @@ namespace MHZE.WallBreak
     {
         internal BreakableWall owner;
         internal float lifetime = 45f;
+        internal Mesh mesh; // cut for this piece alone
 
         private Rigidbody body;
         private Collider shape;
@@ -38,6 +39,11 @@ namespace MHZE.WallBreak
                 if (k <= 0f) { Destroy(gameObject); return; }
                 transform.localScale = baseScale * k;
             }
+        }
+
+        private void OnDestroy()
+        {
+            if (mesh != null) Destroy(mesh);
         }
 
         /// <summary>The piece stays where it lies but can no longer be bumped into.</summary>
