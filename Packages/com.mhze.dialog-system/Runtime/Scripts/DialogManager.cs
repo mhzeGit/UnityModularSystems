@@ -232,6 +232,7 @@ public class DialogManager : MonoBehaviour
         }
 
         sequence.SetLines(runtimeLines);
+        DestroyRuntimeSequence(); // the one this replaces
         runtimeSequence = sequence;
         Play(sequence, speaker);
     }
@@ -268,13 +269,14 @@ public class DialogManager : MonoBehaviour
         }
 
         DialogSequence stopped = currentSequence;
+        DialogSequence made = TakeRuntimeSequence();
         End();
         if (stopped != null)
         {
             DialogFinished?.Invoke(stopped);
         }
 
-        DestroyRuntimeSequence();
+        DestroySequence(made);
     }
 
     private void Update()
@@ -569,13 +571,14 @@ public class DialogManager : MonoBehaviour
     private void Finish()
     {
         DialogSequence finished = currentSequence;
+        DialogSequence made = TakeRuntimeSequence();
         End();
         if (finished != null)
         {
             DialogFinished?.Invoke(finished);
         }
 
-        DestroyRuntimeSequence();
+        DestroySequence(made);
     }
 
     private void End()
@@ -596,23 +599,31 @@ public class DialogManager : MonoBehaviour
         }
     }
 
-    private void DestroyRuntimeSequence()
+    private void DestroyRuntimeSequence() => DestroySequence(TakeRuntimeSequence());
+
+    // Taken before the finished event, so that new text started by a listener is not destroyed with the old.
+    private DialogSequence TakeRuntimeSequence()
     {
-        if (runtimeSequence == null)
+        DialogSequence made = runtimeSequence;
+        runtimeSequence = null;
+        return made;
+    }
+
+    private static void DestroySequence(DialogSequence sequence)
+    {
+        if (sequence == null)
         {
             return;
         }
 
         if (Application.isPlaying)
         {
-            Destroy(runtimeSequence);
+            Destroy(sequence);
         }
         else
         {
-            DestroyImmediate(runtimeSequence);
+            DestroyImmediate(sequence);
         }
-
-        runtimeSequence = null;
     }
 
     /// <summary>A line that advances by itself shows no continue hint, so it does not read as "press to go on".</summary>
