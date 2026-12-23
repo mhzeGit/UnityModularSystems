@@ -203,7 +203,7 @@ namespace MHZE.FirstPersonController
         /// </summary>
         public float HeadMotionScale { get; set; } = 1f;
 
-        /// <summary>The head motion now, read-only: its offset, tilt and place in the stride. Null without a profile.</summary>
+        /// <summary>The head motion now, read-only: its offset, turn and place in the stride. Null without a profile.</summary>
         public FPCHeadMotion HeadMotion => headMotion;
 
         /// <summary>
@@ -213,10 +213,41 @@ namespace MHZE.FirstPersonController
         public Vector3 CarriedMotion => headMotion != null ? InPlayerFrame(headMotion.CarriedOffset) : Vector3.zero;
 
         /// <summary>
-        /// Tell the controller that a foot of the player's visible body has landed, so the head dips on the step. Without
-        /// calls the dips keep the rhythm of the profile's stride length.
+        /// Tell the controller that a foot of the player's visible body has just landed, so the head takes the blow on it.
+        /// Without calls the head keeps the rhythm of the profile's stride length and lands by itself.
         /// </summary>
-        public void FootLanded() => headMotion?.FootLanded();
+        /// <param name="left">Which foot.</param>
+        /// <param name="weight">How hard; 1 = an ordinary step.</param>
+        public void FootLanded(bool left, float weight = 1f) => headMotion?.FootLanded(left, weight);
+
+        /// <summary>
+        /// Tell the controller, every frame, which foot of the visible body lands next and in how many seconds, so the head
+        /// falls with it and is down when it lands.
+        /// </summary>
+        /// <param name="interval">Seconds between two landings.</param>
+        public void FootComing(bool left, float seconds, float interval, float weight = 1f) => headMotion?.FootComing(left, seconds, interval, weight);
+
+        /// <summary>
+        /// How the head motion turns the picture against the look, this frame. For something that has to match the drawn picture
+        /// and is made before it, such as a mirror: the picture's rotation is the camera's rotation times this.
+        /// </summary>
+        public Quaternion PictureTurn => headMotion != null ? Quaternion.Euler(headMotion.Turn) : Quaternion.identity;
+
+        /// <summary>
+        /// Where on the screen the player really aims, from its middle, in half screen heights (x right, y up). The head
+        /// motion nods and turns only the picture, never the look: rays from the camera stay true, and the point they meet
+        /// moves in the picture by this much. A crosshair that adds it marks that point exactly. Zero while the head is still.
+        /// </summary>
+        public Vector2 AimOnScreen
+        {
+            get
+            {
+                if (headMotion == null || playerCamera == null || headMotion.Turn == Vector3.zero) return Vector2.zero;
+                Vector3 aim = Quaternion.Inverse(Quaternion.Euler(headMotion.Turn)) * Vector3.forward;
+                float half = Mathf.Tan(playerCamera.fieldOfView * 0.5f * Mathf.Deg2Rad) * Mathf.Max(0.01f, aim.z);
+                return new Vector2(aim.x / half, aim.y / half);
+            }
+        }
 
         public event Action<FPCState> OnStateChanged;
         public event Action OnCrouchStarted;
@@ -431,6 +462,7 @@ namespace MHZE.FirstPersonController
 
         private void OnEnable()
         {
+            ListenToRendering(true);
             if (input != null && controlsEnabled)
                 input.Enable();
         }
@@ -462,6 +494,7 @@ namespace MHZE.FirstPersonController
 
         private void OnDestroy()
         {
+            ListenToRendering(false);
             if (cameraSmoother != null)
                 Destroy(cameraSmoother);
         }
@@ -476,6 +509,7 @@ namespace MHZE.FirstPersonController
 
         private void Update()
         {
+            StraightenPicture();
             if (settings == null || movement == null) return;
             if (!controlsEnabled)
             {
@@ -545,7 +579,7 @@ namespace MHZE.FirstPersonController
             if (!held) ApplyFovSpeedEffect();
 
             ApplyHeadMotionStrength();
-            headMotion?.Update(Time.deltaTime, held ? 0f : WalkedDistance(displacement),
+            headMotion?.Update(Time.deltaTime, held ? Vector3.zero : Walked(displacement), held ? 0f : displacement.y, transform.rotation,
                 movement.IsGrounded, movement.GetCrouchNormalized(), PlayerMovesAndLooks);
             ApplyCameraSmoothing();
 
@@ -703,7 +737,7 @@ namespace MHZE.FirstPersonController
             cameraSmoother.transform.rotation = ViewRotation();
         }
 
-        private Quaternion ViewRotation() => cachedCameraPivot.rotation * Quaternion.Euler(0f, 0f, CameraRoll + (headMotion?.Roll ?? 0f));
+        private Quaternion ViewRotation() => cachedCameraPivot.rotation * Quaternion.Euler(0f, 0f, CameraRoll);
 
         // --- Head motion -----------------------------------------
 
@@ -714,14 +748,66 @@ namespace MHZE.FirstPersonController
 
         private Vector3 HeadShift => headMotion != null ? InPlayerFrame(headMotion.Offset) : Vector3.zero;
 
-        // Up is the world's up and sideways is the body's, wherever the view points.
-        private Vector3 InPlayerFrame(Vector3 offset) => transform.right * offset.x + Vector3.up * offset.y;
+        // Up is the world's up; sideways and forward are the body's, wherever the view points.
+        private Vector3 InPlayerFrame(Vector3 offset) => transform.right * offset.x + Vector3.up * offset.y + transform.forward * offset.z;
 
         // What he walked himself: not the steps he makes against a wall, nor what a lift or a push moves him.
-        private float WalkedDistance(Vector3 moved)
+        private Vector3 Walked(Vector3 moved)
         {
             Vector3 own = movement.Velocity;
-            return Mathf.Min(new Vector2(moved.x, moved.z).magnitude, new Vector2(own.x, own.z).magnitude * Time.deltaTime);
+            moved.y = 0f;
+            return Vector3.ClampMagnitude(moved, new Vector2(own.x, own.z).magnitude * Time.deltaTime);
+        }
+
+        // The nod, turn and lean of the head are on the camera only while the picture is drawn. Everything that reads the
+        // camera in between (interaction, shots, a script that poses it) meets the look the player chose.
+        private Quaternion trueLook;
+        private bool pictureTurned;
+
+        private void OnBeforeRender()
+        {
+            StraightenPicture();
+            if (headMotion == null || playerCamera == null || !playerCamera.isActiveAndEnabled) return;
+            // Switched off by a pause menu, the picture stays as it is; switched off while the game runs on, the motion fades.
+            if (!isActiveAndEnabled && Time.deltaTime > 0f) FadeHeadMotion();
+            if (headMotion.Turn == Vector3.zero) return;
+            Transform eyes = playerCamera.transform;
+            trueLook = eyes.localRotation;
+            eyes.localRotation = trueLook * Quaternion.Euler(headMotion.Turn);
+            pictureTurned = true;
+        }
+
+        private void OnPictureDrawn(UnityEngine.Rendering.ScriptableRenderContext context, System.Collections.Generic.List<Camera> cameras)
+        {
+            if (pictureTurned && cameras.Contains(playerCamera)) StraightenPicture();
+        }
+
+        private void OnPictureDrawn(Camera drawn)
+        {
+            if (pictureTurned && drawn == playerCamera) StraightenPicture();
+        }
+
+        private void StraightenPicture()
+        {
+            if (!pictureTurned) return;
+            pictureTurned = false;
+            if (playerCamera != null) playerCamera.transform.localRotation = trueLook;
+        }
+
+        // From the first OnEnable to the end, also while switched off: a pause must not turn the picture.
+        private void ListenToRendering(bool on)
+        {
+            Application.onBeforeRender -= OnBeforeRender;
+            UnityEngine.Rendering.RenderPipelineManager.endContextRendering -= OnPictureDrawn;
+            Camera.onPostRender -= OnPictureDrawn; // the built-in pipeline
+            if (!on)
+            {
+                StraightenPicture();
+                return;
+            }
+            Application.onBeforeRender += OnBeforeRender;
+            UnityEngine.Rendering.RenderPipelineManager.endContextRendering += OnPictureDrawn;
+            Camera.onPostRender += OnPictureDrawn;
         }
 
         // The head moves with the player's own walking and looking. When a script takes either, it fades out.
@@ -735,11 +821,9 @@ namespace MHZE.FirstPersonController
             lastPosition = transform.position;
             if (headMotion == null || cameraSmoother == null) return;
             Vector3 shift = HeadShift;
-            float roll = headMotion.Roll;
             ApplyHeadMotionStrength();
-            headMotion.Update(Time.deltaTime, 0f, movement.IsGrounded, movement.GetCrouchNormalized(), false);
+            headMotion.Update(Time.deltaTime, Vector3.zero, 0f, transform.rotation, movement.IsGrounded, movement.GetCrouchNormalized(), false);
             cameraSmoother.transform.position += HeadShift - shift;
-            if (headMotion.Roll != roll) cameraSmoother.transform.rotation *= Quaternion.Euler(0f, 0f, headMotion.Roll - roll);
         }
 
         // A script that walks the player along step by step keeps what is left of the motion fading; a jump elsewhere is a cut.

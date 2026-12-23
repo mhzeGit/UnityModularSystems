@@ -46,6 +46,28 @@ namespace MHZE.FirstPersonBody
         [Tooltip("Standing still: a foot farther than this (metres) from its rest spot under the hip steps back to it, e.g. after turning on the spot.")]
         [Min(0.01f)] public float idleTolerance = 0.16f;
 
+        [Header("Running: both feet off the ground")]
+        [Tooltip("x: speed, m/s. y: the most steps he takes in a second. When steps of Step Reach alone would need more, both feet leave the ground for a moment between two steps and each step carries him farther, as in a run. 0, or no keys = never: one foot is always down.")]
+        public AnimationCurve mostSteps = new AnimationCurve();
+        [Tooltip("Metres the feet lift higher on top of Lift Height when they swing with both feet off the ground (the heels kick up in a run).")]
+        [Min(0f)] public float runLiftHeight = 0f;
+
+        [Header("No two steps alike")]
+        [Tooltip("How much the time between two steps differs, as a share (0.05 = up to 5 % sooner or later). 0 = a machine.")]
+        [Range(0f, 0.3f)] public float timingVariation = 0f;
+        [Tooltip("How much harder or softer one step lands than another, as a share. It goes out with the step (FootStep.Weight): the sound follows it, and a head motion can.")]
+        [Range(0f, 0.5f)] public float weightVariation = 0f;
+        [Tooltip("One step in about this many is a heavy one. 0 = none.")]
+        [Min(0f)] public float heavyEvery = 0f;
+        [Tooltip("Weight of a heavy step; 1 = an ordinary one.")]
+        [Range(1f, 2f)] public float heavyWeight = 1.35f;
+        [Tooltip("The two differences above grow by this much on stairs, and by as much again when he is exhausted (FirstPersonLegs.Roughness = 1).")]
+        [Min(0f)] public float roughGround = 1f;
+
+        [Header("Stopping")]
+        [Tooltip("Seconds of each of the quick small steps that bring his feet back under him just after he stopped. 0 = Duration, as when he turns on the spot.")]
+        [Min(0f)] public float stopStepDuration = 0f;
+
         /// <summary>Ease in and out from the lift point to the landing point.</summary>
         public static AnimationCurve DefaultTravel() => new AnimationCurve(
             new Keyframe(0f, 0f, 0f, 0.4f),

@@ -72,8 +72,8 @@ namespace MHZE.FirstPersonBody
             {
                 float volume = step.IsLanding
                     ? surface.volume * Mathf.Lerp(slowVolume, landingVolume, strength)
-                    : surface.volume * Mathf.Lerp(slowVolume, 1f, strength);
-                source.pitch = Random.Range(surface.pitch.x, surface.pitch.y) * (step.IsLanding ? Mathf.Lerp(1f, 0.85f, strength) : 1f);
+                    : surface.volume * Mathf.Lerp(slowVolume, 1f, strength) * step.Weight;
+                source.pitch = Random.Range(surface.pitch.x, surface.pitch.y) * (step.IsLanding ? Mathf.Lerp(1f, 0.85f, strength) : Mathf.Lerp(1f, 0.9f, step.Weight - 1f));
                 source.PlayOneShot(clip, volume);
             }
 

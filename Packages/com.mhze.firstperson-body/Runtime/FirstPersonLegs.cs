@@ -14,6 +14,20 @@ namespace MHZE.FirstPersonBody
         public bool IsLanding;
         /// <summary>Horizontal body speed in m/s, or the fall speed for a landing.</summary>
         public float Speed;
+        /// <summary>How hard this step lands; 1 = an ordinary one (see <see cref="LegStepProfile.weightVariation"/>).</summary>
+        public float Weight;
+    }
+
+    /// <summary>The step that lands next, from <see cref="FirstPersonLegs.TryGetNextStep"/>: for motion that has to meet the foot.</summary>
+    public struct ComingStep
+    {
+        public bool IsLeft;
+        /// <summary>Seconds until the foot lands.</summary>
+        public float Seconds;
+        /// <summary>Seconds between two landings at this pace.</summary>
+        public float Interval;
+        /// <summary>How hard it will land; 1 = an ordinary step.</summary>
+        public float Weight;
     }
 
     /// <summary>
@@ -60,6 +74,7 @@ namespace MHZE.FirstPersonBody
             public Quaternion fromYaw;
             public LegStepProfile stepProfile;
             public float roll, toeReach;
+            public float weight = 1f, extraLift;
             public bool onWall;
 
             public Leg(LegBones bones)
@@ -140,6 +155,10 @@ namespace MHZE.FirstPersonBody
         private float _vSpeed, _hangTime, _airClock, _fallTime, _landT = float.MaxValue, _landDip, _lean, _leanTarget;
         private Vector3 _wallNormal = Vector3.back;
         private Leg _lastStepped;
+        // Running: _leaping while the steps are longer than the legs reach, so both feet leave the ground between them.
+        private bool _leaping;
+        private float _clock, _landsAt = -99f, _stepTime = 0.3f, _stoppedAt = -99f;
+        private uint _dice = 2463534242u; // its own: the game's random numbers stay as they are
         // Hiding: _tuck is the time along the hide motion, 0 = shown in place, 1 = moved back and hidden.
         private bool _low, _hiding, _rendered = true;
         private float _tuck, _tuckBack;
@@ -160,6 +179,37 @@ namespace MHZE.FirstPersonBody
 
         /// <summary>True while the feet are on a wall: off the ground, hanging still or moving up and down in front of one (a ladder, a climbing wall).</summary>
         public bool IsClimbing => _climbing;
+
+        /// <summary>
+        /// The controller says the player stands on something. Set every frame by a controller link; without one the legs
+        /// look for the ground themselves, which misses steep stairs.
+        /// </summary>
+        public bool Standing { get; set; }
+
+        /// <summary>How uneven his steps are beyond the profile's own differences, 0..1: exhausted, hurt. Set by the game.</summary>
+        public float Roughness { get; set; }
+
+        /// <summary>
+        /// The step that lands next, while he walks or runs. False while no foot is on its way (standing, a moment with both
+        /// feet down in a slow walk) and while the body is hidden or in the air.
+        /// </summary>
+        public bool TryGetNextStep(out ComingStep step)
+        {
+            step = default;
+            if (!_awake || !IsShown || _airborne || !_ready) return false;
+            Leg next = null;
+            float soonest = float.MaxValue;
+            foreach (Leg leg in Legs())
+            {
+                float seconds = leg.swinging ? (1f - leg.swingT) * leg.swingTime : float.MaxValue;
+                if (seconds >= soonest) continue;
+                soonest = seconds;
+                next = leg;
+            }
+            if (next == null) return false;
+            step = new ComingStep { IsLeft = next == _left, Seconds = soonest, Interval = _stepTime, Weight = next.weight };
+            return true;
+        }
 
         /// <summary>The foot (ankle) bone of one leg, read-only: for effects that follow the real feet.</summary>
         public Transform FootBone(bool isLeft) => (isLeft ? left : right).foot;
@@ -256,6 +306,9 @@ namespace MHZE.FirstPersonBody
             _legs = new[] { _left, _right };
             _ready = false;
             _standingEye = -1f;
+            _leaping = false;
+            _landsAt = _stoppedAt = -99f;
+            _clock = 0f;
             InitLeg(_left, -1f);
             InitLeg(_right, 1f);
             _restHipY = (transform.InverseTransformPoint(_left.thigh.position).y
@@ -297,6 +350,7 @@ namespace MHZE.FirstPersonBody
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
             LegStepProfile p = profile != null ? profile : LegStepProfile.Fallback;
+            _clock += dt;
 
             FollowView();
             if (!UpdateHiding(dt)) return; // hidden: nothing to pose
@@ -408,7 +462,9 @@ namespace MHZE.FirstPersonBody
         private void UpdateAir(float dt, Vector3 delta, LegStepProfile p)
         {
             float verticalSpeed = delta.y / dt;
-            bool grounded = Probe(transform.position, 0.3f, 0.25f, out _);
+            // On steep stairs the ground under the middle of the body lies well below the feet: there the controller's word counts.
+            bool grounded = Probe(transform.position, 0.3f, 0.25f, out _)
+                            || (Standing && Probe(transform.position, 0.3f, maxStepDown + 0.25f, out _));
             _airTime = grounded ? 0f : _airTime + dt;
             _vSpeed = Mathf.Lerp(_vSpeed, verticalSpeed, 1f - Mathf.Exp(-10f * dt));
             _landT += dt;
@@ -595,9 +651,21 @@ namespace MHZE.FirstPersonBody
                 // planted time and a foot lifts only while the other is down, so one foot is always on the ground.
                 float stance = Mathf.Min(2f * p.stepReach, Speed * p.maxStanceTime);
                 _stance = stance;
-                _swingTime = Mathf.Min(p.duration, p.swingShare * stance / Speed);
-                if (_left.swinging || _right.swinging) return;
+                float planted = stance / Speed;
+                _swingTime = Mathf.Min(p.duration, p.swingShare * planted);
+                _stepTime = 0.5f * (planted + _swingTime);
+                // Fewer steps than that: each foot stays in the air for longer than the other is down, a run.
+                float most = p.mostSteps != null && p.mostSteps.length > 0 ? p.mostSteps.Evaluate(Speed) : 0f;
+                _leaping = most > 0.1f && _stepTime < 1f / most;
                 Vector3 dir = _velocity / Speed;
+                if (_leaping)
+                {
+                    _stepTime = 1f / most;
+                    _swingTime = 2f * _stepTime - planted;
+                    UpdateLeaps(stance, dir, p);
+                    return;
+                }
+                if (_left.swinging || _right.swinging) return;
                 float bl = Behind(_left, dir), br = Behind(_right, dir);
                 Leg rear = bl >= br ? _left : _right;
                 bool go = !_striding                                          // first step: feet side by side
@@ -605,19 +673,79 @@ namespace MHZE.FirstPersonBody
                           || Flat(rear.footPos - HomeWorld(rear)) > p.maxReach; // a fast turn
                 if (!go) return;
                 _striding = true;
-                BeginStep(rear, stance, _swingTime, p);
+                BeginStep(rear, stance, _swingTime * Uneven(rear, p), p);
             }
             else
             {
-                _striding = false;
+                if (_striding) HurryDown(p);
+                _striding = _leaping = false;
                 if (_left.swinging || _right.swinging) return;
                 _stance = 0f;
                 // Standing: tidy the foot that is farthest from its rest spot, one at a time.
                 float dl = Flat(_left.footPos - HomeWorld(_left));
                 float dr = Flat(_right.footPos - HomeWorld(_right));
                 Leg far = dl >= dr ? _left : _right;
-                if (Mathf.Max(dl, dr) > p.idleTolerance) BeginStep(far, 0f, p.duration, p);
+                if (Mathf.Max(dl, dr) <= p.idleTolerance) return;
+                far.weight = 1f;
+                BeginStep(far, 0f, p.stopStepDuration > 0f && _clock - _stoppedAt < 1f ? p.stopStepDuration : p.duration, p);
             }
+        }
+
+        // Running: a planted foot lifts once the body has carried it half the stance behind, whether the other has landed or
+        // not, and lands one step time after the other one, so left and right stay evenly apart.
+        private void UpdateLeaps(float stance, Vector3 dir, LegStepProfile p)
+        {
+            float bl = Behind(_left, dir), br = Behind(_right, dir);
+            Leg leg = _left.swinging ? _right : _right.swinging ? _left : bl >= br ? _left : _right;
+            if (leg.swinging) return; // both in the air
+            Leg other = leg == _left ? _right : _left;
+            float otherLands = other.swinging ? (1f - other.swingT) * other.swingTime : 0f;
+            if (otherLands > 0.7f * _stepTime) return; // the other has only just lifted
+            bool go = !_striding || Behind(leg, dir) >= stance * 0.5f || Flat(leg.footPos - HomeWorld(leg)) > p.maxReach;
+            if (!go) return;
+            _striding = true;
+            if (other.swinging) _landsAt = _clock + otherLands;
+            float time = _clock - _landsAt > _stepTime
+                ? Mathf.Min(_swingTime, _stepTime)                                    // out of a stand
+                : Mathf.Clamp(_landsAt + _stepTime * Uneven(leg, p) - _clock, 0.12f, 2f * _stepTime);
+            _landsAt = _clock + time;
+            BeginStep(leg, stance, time, p);
+            leg.extraLift = p.runLiftHeight * Mathf.Clamp01((_swingTime - 0.5f * _stepTime) / _stepTime);
+        }
+
+        // Gives a step its weight, and how much sooner or later than the beat it lands.
+        private float Uneven(Leg leg, LegStepProfile p)
+        {
+            float rough = 1f + p.roughGround * (Mathf.Clamp01(Roughness) + Mathf.Clamp01(Mathf.Abs(_vSpeed) / Mathf.Max(1f, Speed) * 2f));
+            bool heavy = p.heavyEvery > 0f && Dice() < rough / Mathf.Max(1f, p.heavyEvery);
+            leg.weight = Mathf.Max(0.3f, (heavy ? p.heavyWeight : 1f) + (Dice() * 2f - 1f) * p.weightVariation * rough);
+            return 1f + (Dice() * 2f - 1f) * Mathf.Min(0.35f, p.timingVariation * rough);
+        }
+
+        // He stopped: feet still in the air come down quickly, one after the other.
+        private void HurryDown(LegStepProfile p)
+        {
+            _stoppedAt = _clock;
+            if (p.stopStepDuration <= 0f) return;
+            float left = _left.swinging ? (1f - _left.swingT) * _left.swingTime : 0f;
+            float right = _right.swinging ? (1f - _right.swingT) * _right.swingTime : 0f;
+            Leg first = left > 0f && (right <= 0f || left <= right) ? _left : _right, second = first == _left ? _right : _left;
+            LandWithin(first, p.stopStepDuration * 0.6f);
+            LandWithin(second, p.stopStepDuration * (first.swinging ? 1.6f : 0.6f));
+        }
+
+        private static void LandWithin(Leg leg, float seconds)
+        {
+            if (!leg.swinging || (1f - leg.swingT) * leg.swingTime <= seconds) return;
+            leg.swingTime = seconds / Mathf.Max(1e-3f, 1f - leg.swingT);
+        }
+
+        private float Dice()
+        {
+            _dice ^= _dice << 13;
+            _dice ^= _dice >> 17;
+            _dice ^= _dice << 5;
+            return _dice / 4294967295f;
         }
 
         /// <summary>How far behind its rest spot a foot is along <paramref name="dir"/>, metres (negative: ahead).</summary>
@@ -637,6 +765,7 @@ namespace MHZE.FirstPersonBody
             leg.swingT = 0f;
             leg.swingTime = time;
             leg.liftScale = Mathf.Lerp(0.3f, 1f, Mathf.Clamp01(Flat(leg.to - leg.from) / 0.35f));
+            leg.extraLift = 0f;
             leg.swinging = true;
         }
 
@@ -653,7 +782,7 @@ namespace MHZE.FirstPersonBody
             Vector3 dir = _velocity / Speed;
             float lead = stance * 0.5f;
             Leg other = leg == _left ? _right : _left;
-            if (!other.swinging)
+            if (!other.swinging && !_leaping)
                 lead = Mathf.Clamp(Speed * (_swingTime * 0.5f - time) + stance * 0.5f - Behind(other, dir), 0f, stance * 0.5f);
             return target + dir * lead;
         }
@@ -666,7 +795,7 @@ namespace MHZE.FirstPersonBody
                 LegStepProfile p = leg.stepProfile;
                 // The planted foot keeps its spot: if the body would carry it past Max Reach behind before this foot lands, land sooner.
                 Leg other = leg == _left ? _right : _left;
-                if (_stance > 0f && !_airborne && !other.swinging && Speed > walkThreshold)
+                if (_stance > 0f && !_airborne && !other.swinging && !_leaping && Speed > walkThreshold)
                 {
                     float room = Mathf.Max(0f, p.maxReach - Behind(other, _velocity / Speed));
                     float allowed = Mathf.Max(0.04f, room / Speed);
@@ -684,7 +813,7 @@ namespace MHZE.FirstPersonBody
 
                 // Climbing, a step lifts out from the wall and the foot ends up facing it.
                 leg.footPos = Vector3.LerpUnclamped(leg.from, leg.to, p.travel.Evaluate(t))
-                              + (_climbing ? _wallNormal : Vector3.up) * (p.lift.Evaluate(t) * p.liftHeight * leg.liftScale);
+                              + (_climbing ? _wallNormal : Vector3.up) * (p.lift.Evaluate(t) * (p.liftHeight + leg.extraLift) * leg.liftScale);
                 leg.normal = Vector3.Slerp(leg.fromNormal, leg.ground.normal, t);
                 leg.yaw = Quaternion.Slerp(leg.fromYaw, _climbing ? Quaternion.LookRotation(-_wallNormal) : transform.rotation, t);
                 leg.roll = p.roll.Evaluate(t) * p.rollDegrees * leg.liftScale;
@@ -692,6 +821,7 @@ namespace MHZE.FirstPersonBody
                 if (t >= 1f)
                 {
                     leg.swinging = false;
+                    if (!(leg == _left ? _right : _left).swinging) _landsAt = _clock; // the beat the next step follows
                     leg.footPos = leg.to;
                     leg.roll = 0f;
                     leg.onWall = _climbing;
@@ -770,7 +900,7 @@ namespace MHZE.FirstPersonBody
         private void Raise(Leg leg, bool landing, float speed)
         {
             if (!IsShown) return;
-            Stepped?.Invoke(new FootStep { Hit = leg.ground, IsLeft = leg == _left, IsLanding = landing, Speed = speed });
+            Stepped?.Invoke(new FootStep { Hit = leg.ground, IsLeft = leg == _left, IsLanding = landing, Speed = speed, Weight = landing ? 1f : leg.weight });
         }
 
         // ------------------------------------------------------------------ IK

@@ -33,6 +33,13 @@ A visible lower body for a first-person player: legs that step with foot IK, and
   spot (a fast turn) steps at once; if the other foot is still in the air then, that swing lands sooner instead, so the
   planted leg never stretches. The step rate follows from the reach: steps per second = speed / ((1 + swingShare) x
   stepReach), so longer legs (`Leg Scale`) with a longer `stepReach` take fewer steps.
+- Running (1.11.0): with `mostSteps` set, he takes no more steps a second than that. When the reach alone would need more, both feet
+  leave the ground for a moment between two steps: each foot still lands `stepReach` ahead and lifts as far behind, one step time
+  after the other. Steps differ in time and weight (`timingVariation`, `weightVariation`, `heavyEvery`; more on stairs and with
+  `Roughness`), and after stopping the feet come back under him in quick small steps (`stopStepDuration`).
+- `TryGetNextStep` tells which foot lands next, in how many seconds and how hard, for motion that has to meet it (a head motion).
+- On steep stairs the ground under the middle of the body is lower than the feet: `Standing`, set by the controller link, keeps the legs
+  walking there instead of taking the air pose.
 - `Leg Scale` lengthens the thighs and calves (the shoes keep their size); the hips rise to match.
 - The hips sink (up to `Max Stride Drop`) so a planted foot far ahead or behind is reached with a bent knee instead of a
   stretched leg. A planted foot still out of reach behind raises its heel, pivoting on the toe joint, instead of
@@ -57,7 +64,7 @@ A visible lower body for a first-person player: legs that step with foot IK, and
   wall (a ladder, a climbing wall) gets it. `IsClimbing` tells. While climbing, the bones in `Climb Hidden Bones` (e.g. the lowest spine
   bone) shrink to nothing, so the torso leaning in toward the wall does not block the view; the hips and legs stay.
 - `FootBone(isLeft)` and `ToeBone(isLeft)` give the leg's foot and toe bones (read-only), for effects that follow the real feet.
-- `Stepped` (a `FootStep`: ground hit, which foot, landing or not, speed) fires when a foot lands.
+- `Stepped` (a `FootStep`: ground hit, which foot, landing or not, speed, weight) fires when a foot lands.
 - Hiding: setting `Visible` off moves the body back out of view, then hides it and its steps; on again, it moves back in
   with its feet starting where the player stands. With `Eye` set it also hides by itself while the eyes are below
   `Hide Below Eye` (0.65) of their standing height (a deep crouch or crawl, lying on the floor), and shows again above
@@ -101,6 +108,10 @@ defaults below are used). All curves share x = swing time, 0 = the foot lifts, 1
 | `swingShare` | a swing takes at most this share of a foot's planted time; the rest both feet are down |
 | `maxStanceTime` | longest a foot stays planted while moving (s); slow walking takes shorter steps |
 | `idleTolerance` | standing: how far a foot may drift before it steps back |
+| `mostSteps` | x = speed (m/s), y = the most steps a second; no keys = one foot is always down |
+| `runLiftHeight` | how much higher the feet lift while running (m) |
+| `timingVariation`, `weightVariation`, `heavyEvery`, `heavyWeight`, `roughGround` | how much steps differ in time and in how hard they land; one in about `heavyEvery` is a heavy one; `roughGround` = how much more on stairs and when exhausted |
+| `stopStepDuration` | the quick small steps after stopping (s); 0 = `duration` |
 
 The profile is read when each step starts, so edits apply from the next step, also in Play Mode.
 
