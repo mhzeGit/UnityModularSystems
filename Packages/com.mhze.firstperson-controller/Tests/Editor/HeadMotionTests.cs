@@ -187,6 +187,68 @@ namespace MHZE.FirstPersonController.Tests
         }
 
         [Test]
+        public void TheStrideNeverWaitsForAFoot([Values(30, 38, 60, 144)] int fps)
+        {
+            // Feet land on frames, a little sooner or later than they said: the stride goes on at its pace all the same.
+            var motion = new FPCHeadMotion(_profile);
+            Run(motion, 2f, 4.5f, fps, interval: 0.385f);
+            float dt = 1f / fps, next = 0.385f, usual = 0.5f / 0.385f, slowest = float.MaxValue, fastest = 0f, before = motion.Stride;
+            bool left = true;
+            for (int i = 0; i < 4 * fps; i++)
+            {
+                motion.Update(dt, new Vector3(0f, 0f, 4.5f * dt), 0f, Quaternion.identity, true, 0f, true);
+                next -= dt;
+                if (next <= 0f)
+                {
+                    motion.FootLanded(left);
+                    left = !left;
+                    next += 0.385f;
+                }
+                motion.FootComing(left, next, 0.385f);
+                float pace = Mathf.Repeat(motion.Stride - before + 0.5f, 1f) - 0.5f;
+                before = motion.Stride;
+                if (i < fps) continue;
+                slowest = Mathf.Min(slowest, pace / dt);
+                fastest = Mathf.Max(fastest, pace / dt);
+            }
+            Assert.That(slowest, Is.GreaterThan(usual * 0.85f));
+            Assert.That(fastest, Is.LessThan(usual * 1.15f));
+        }
+
+        [Test]
+        public void GoesOnFromWhereItWasAfterALongFrame()
+        {
+            var motion = new FPCHeadMotion(_profile);
+            Run(motion, 3f, 7.5f);
+            for (int hang = 0; hang < 12; hang++)
+            {
+                Vector3 before = motion.Offset, turn = motion.Turn;
+                motion.Update(0.12f, new Vector3(0f, 0f, 7.5f * 0.12f), 0f, Quaternion.identity, true, 0f, true);
+                Assert.That((motion.Offset - before).magnitude, Is.LessThan(0.05f));
+                Assert.That((motion.Turn - turn).magnitude, Is.LessThan(2.5f));
+                Run(motion, 0.21f, 7.5f);
+            }
+        }
+
+        [Test]
+        public void SteadyEyesKeepThePointTheyLookAt()
+        {
+            foreach (FPCHeadMotionVersion v in _profile.versions) v.steadyDistance = 5f;
+            _profile.rotation = 0f;
+            var motion = new FPCHeadMotion(_profile);
+            Run(motion, 2.13f, 7.5f);
+            for (int i = 0; i < 60; i++)
+            {
+                Run(motion, 1f / 60f, 7.5f);
+                // Where the point 5 m ahead is, seen from the moved and turned eyes.
+                Vector3 to = new Vector3(0f, 0f, 5f) - new Vector3(motion.Offset.x, motion.Offset.y, 0f);
+                float up = Mathf.Atan2(to.y, 5f) * Mathf.Rad2Deg + motion.Turn.x, right = Mathf.Atan2(to.x, 5f) * Mathf.Rad2Deg - motion.Turn.y;
+                Assert.That(Mathf.Abs(up), Is.LessThan(0.02f));
+                Assert.That(Mathf.Abs(right), Is.LessThan(0.02f));
+            }
+        }
+
+        [Test]
         public void NoTwoStepsAlike()
         {
             var motion = new FPCHeadMotion(_profile);

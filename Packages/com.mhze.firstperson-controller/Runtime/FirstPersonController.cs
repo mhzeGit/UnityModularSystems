@@ -62,7 +62,7 @@ namespace MHZE.FirstPersonController
         // Camera smoothing (unparented follow)
         private GameObject cameraSmoother;
         private Vector3 cameraSmoothPosition;   // without the head motion, which is added on top
-        private Vector3 cameraSmoothVelocity;
+        private Vector3 cameraSmoothVelocity, cameraSmoothTarget;
 
         // --- Context menu ----------------------------------------
 
@@ -483,7 +483,7 @@ namespace MHZE.FirstPersonController
             if (playerCamera != null && cachedCameraPivot != null)
             {
                 cameraSmoother = new GameObject("CameraSmoother");
-                cameraSmoothPosition = cachedCameraPivot.position;
+                cameraSmoothPosition = cameraSmoothTarget = cachedCameraPivot.position;
                 cameraSmoother.transform.position = cameraSmoothPosition;
                 cameraSmoother.transform.rotation = cachedCameraPivot.rotation;
                 playerCamera.transform.SetParent(cameraSmoother.transform, true);
@@ -727,11 +727,11 @@ namespace MHZE.FirstPersonController
         {
             if (cameraSmoother == null || cachedCameraPivot == null) return;
 
-            cameraSmoothPosition = Vector3.SmoothDamp(
-                cameraSmoothPosition,
-                cachedCameraPivot.position,
-                ref cameraSmoothVelocity,
-                settings.cameraSmoothTime);
+// Exact for a body that moves evenly during the frame: with frames of different lengths SmoothDamp speeds up and slows down.
+            Vector3 eyes = cachedCameraPivot.position;
+            if (Time.deltaTime > 0f)
+                FPCHeadMotion.Follow(ref cameraSmoothPosition, ref cameraSmoothVelocity, cameraSmoothTarget, eyes, settings.cameraSmoothTime * 0.5f, Time.deltaTime);
+            cameraSmoothTarget = eyes;
 
             cameraSmoother.transform.position = cameraSmoothPosition + HeadShift;
             cameraSmoother.transform.rotation = ViewRotation();
@@ -863,7 +863,7 @@ namespace MHZE.FirstPersonController
         {
             if (cameraSmoother == null || cachedCameraPivot == null) return;
 
-            cameraSmoothPosition = cachedCameraPivot.position;
+            cameraSmoothPosition = cameraSmoothTarget = cachedCameraPivot.position;
             cameraSmoother.transform.position = cameraSmoothPosition + HeadShift;
             cameraSmoother.transform.rotation = ViewRotation();
             cameraSmoothVelocity = Vector3.zero;

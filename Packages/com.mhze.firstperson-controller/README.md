@@ -22,7 +22,7 @@ On a gamepad, crouch and sprint are toggles by default (`FPCSettings.toggleCrouc
 `toggleSprintOnGamepad`); keyboard buttons are unaffected. A toggled sprint ends on a second press,
 on crouch, or when the player stops moving. Pressing sprint also ends a toggled crouch.
 
-## Head motion (1.13.0)
+## Head motion (1.14.0)
 
 The head moves as a real one does: six movements over a stride (up, side, forward, nod, turn, lean), a landing with weight on
 every footfall, the body leaning into a start, a stop and a turn, no two steps alike, and breathing while standing.
@@ -42,8 +42,15 @@ Assign an `FPCHeadMotionProfile` (**Create > First Person Controller > Head Moti
 - **The feet lead.** With a visible body (First Person Body: `FirstPersonLegs`), call every frame `FootComing(left, seconds,
   interval, weight)` with its `TryGetNextStep`, and `FootLanded(left, weight)` on its `Stepped`: the head falls with the foot
   and takes the blow when it lands. Without calls, or when they stop, the distance really walked sets the rhythm
-  (`strideLength`), the feet land by themselves and `stopSteps` adds the small steps after stopping. Nothing happens against a
+  (`strideLength`), the feet land by themselves and `stopSteps` adds the small steps after stopping. The stride goes a little faster or slower to keep
+  step (`keepsStep`); it never stops to wait for a foot, which looked like a hang at every step. Nothing happens against a
   wall or on a lift. The same at every frame rate.
+- **Calm eyes**: a version's `steadyDistance` (metres, 0 = off) turns the picture against the movement of the head, so the point he looks at that far ahead
+  stays still, as real eyes do. Much turning while running makes players sick; travel does not.
+- **One flowing move**: a landing that starts when the foot is down is a second fall after the first. For a step that sinks and rises in one, put the whole
+  step into `up` (lowest about 0.07 s after the foot) and leave the four landing numbers at 0. `settleSeconds` lets the steps die down slowly when he stops.
+- **Long frames**: after one longer than `longestFrame` the head goes on from where the picture was. The camera follows the body evenly at frames of any length.
+- Landing on the ground again within `FPCSettings.landingAgainSeconds` (running down stairs) keeps `landingAgainShare` of the landing effect and blends with the last one.
 - **The aim stays true.** The position is on the camera all the time; nod, turn and lean are on it only while the picture is
   drawn (`Application.onBeforeRender` to the end of rendering). Rays, shots and scripts that read or pose the camera meet the look the
   player chose. That point moves a little in the picture: add `AimOnScreen` (half screen heights from the middle) to a

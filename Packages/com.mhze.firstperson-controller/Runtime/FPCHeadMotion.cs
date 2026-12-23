@@ -39,7 +39,7 @@ namespace MHZE.FirstPersonController
         private float clock;
         private Vector3 pace, paceRate;      // his velocity over the ground, world
         private float gait, gaitRate;        // speed: what the size of the steps follows
-        private float stride;                // 0..1: 0 the left foot lands, 0.5 the right
+        private float stride, stridePace, stridePaceRate, behind; // 0..1: 0 the left foot lands, 0.5 the right; strides a second; how far it is behind the feet
         private float steps, stepsRate, view = 1f, viewRate; // how much of the steps, and of everything, shows
         private float airTime, climb, climbRate;
         private bool standing = true, startRight, untuned = true; // untuned: the first foot that reports sets the stride, unseen
@@ -112,15 +112,17 @@ namespace MHZE.FirstPersonController
         {
             FPCHeadMotionVersion v = p.Playing;
             if (deltaTime <= 0f || v == null) return;
+            float passed = deltaTime;
+            deltaTime = Mathf.Min(deltaTime, p.longestFrame); // after a long frame the head goes on from where the picture was
             clock += deltaTime;
 
             walked.y = 0f;
-            Vector3 measured = walked / deltaTime;
+            Vector3 measured = walked / passed;
             if (measured.sqrMagnitude > FastestWalk * FastestWalk) measured = Vector3.zero;
             pace = Vector3.SmoothDamp(pace, measured, ref paceRate, p.paceSeconds, Mathf.Infinity, deltaTime);
             float speed = pace.magnitude;
-            gait = Mathf.SmoothDamp(gait, speed, ref gaitRate, p.sizeSeconds, Mathf.Infinity, deltaTime);
-            float slope = speed > 0.5f && grounded ? Mathf.Clamp(climbed / deltaTime / speed, -1f, 1f) : 0f;
+            gait = Mathf.SmoothDamp(gait, speed, ref gaitRate, speed < gait && v.settleSeconds > 0f ? v.settleSeconds : p.sizeSeconds, Mathf.Infinity, deltaTime);
+            float slope = speed > 0.5f && grounded ? Mathf.Clamp(climbed / passed / speed, -1f, 1f) : 0f;
             climb = Mathf.SmoothDamp(climb, slope, ref climbRate, 0.25f, Mathf.Infinity, deltaTime);
 
             airTime = grounded ? 0f : airTime + deltaTime;
@@ -129,7 +131,7 @@ namespace MHZE.FirstPersonController
             view = Mathf.SmoothDamp(view, free ? 1f : 0f, ref viewRate, free ? p.returnSeconds : p.takenSeconds, Mathf.Infinity, deltaTime);
 
             for (int i = 0; i < landings.Length; i++) landings[i].age += deltaTime;
-            Walk(v, deltaTime, speed);
+            Walk(v, deltaTime, passed, speed);
             Keep(deltaTime);
             Push(deltaTime, walking);
             Breathe(deltaTime, speed);
@@ -148,7 +150,7 @@ namespace MHZE.FirstPersonController
             Pose all = Cushion(head + lean + hits + idle, deltaTime);
             all.turn.z *= p.roll;
             Offset = all.move * (Strength * p.strength * p.location);
-            Turn = all.turn * (Strength * p.strength * p.rotation);
+            Turn = all.turn * (Strength * p.strength * p.rotation) + Steady(v.steadyDistance);
 
             Pose now = new Pose { move = Offset, turn = Turn };
             Swing(now, deltaTime);
@@ -182,7 +184,7 @@ namespace MHZE.FirstPersonController
         public void Cut()
         {
             pace = paceRate = shoveFrom = shoveStart = shoveStop = shoveTurn = Vector3.zero;
-            gait = gaitRate = topSpeed = climb = climbRate = nodMiddle = 0f;
+            gait = gaitRate = topSpeed = climb = climbRate = nodMiddle = behind = 0f;
             stopStep = 99;
             shoveCount = 0;
             for (int i = 0; i < landings.Length; i++) landings[i].age = float.MaxValue;
@@ -209,9 +211,9 @@ namespace MHZE.FirstPersonController
             turn = new Vector3(g.nod.Evaluate(late), g.turn.Evaluate(late), g.lean.Evaluate(late)),
         };
 
-        private void Walk(FPCHeadMotionVersion v, float deltaTime, float speed)
+        private void Walk(FPCHeadMotionVersion v, float deltaTime, float passed, float speed)
         {
-            feetSeen += deltaTime;
+            feetSeen += passed;
             bool feet = feetSeen < FeetForgotten;
 
             topSpeed = Mathf.Max(speed, topSpeed * Mathf.Exp(-deltaTime / 0.4f));
@@ -252,21 +254,29 @@ namespace MHZE.FirstPersonController
                 comingInterval = Mathf.Clamp(0.5f / Mathf.Max(0.01f, usual), 0.12f, 1.5f);
             }
 
-            float rate = usual;
+            // The stride keeps step with the feet by going a little faster or slower all the way. It never waits for a foot and
+            // never jumps to it: that is a stop in the picture at every step, longer the fewer frames there are.
             if (feet && coming)
             {
-                comingIn -= deltaTime;
-                if (untuned) stride = Mathf.Repeat((comingLeft ? 0f : 0.5f) - 0.5f * Mathf.Clamp01(comingIn / comingInterval), 1f);
+                comingIn = Mathf.Max(0f, comingIn - passed);
+                float beat = (comingLeft ? 0f : 0.5f) - 0.5f * Mathf.Clamp01(comingIn / comingInterval);
+                if (untuned)
+                {
+                    stride = Mathf.Repeat(beat, 1f);
+                    stridePace = usual;
+                    stridePaceRate = 0f;
+                }
                 untuned = false;
-                float gap = Mathf.Repeat((comingLeft ? 0f : 0.5f) - stride, 1f);
-                if (gap > 0.75f) gap -= 1f; // it is a little past that landing
-                rate = gap <= 0f ? usual * 0.3f : Mathf.Clamp(gap / Mathf.Max(comingIn, deltaTime), usual * 0.3f, usual * 2.2f);
+                behind = Mathf.Repeat(beat - stride + 0.5f, 1f) - 0.5f;
                 coming = false; // said anew every frame
             }
+            else if (!feet) behind = 0f;
+            stridePace = Mathf.SmoothDamp(stridePace, usual * Mathf.Clamp(1f + behind * p.keepsStep, 0.6f, 1.6f), ref stridePaceRate, 0.05f, Mathf.Infinity, deltaTime);
             weight = Mathf.SmoothDamp(weight, feet ? Mathf.Lerp(1f, comingWeight, 0.6f) : 1f, ref weightRate, p.unevenSeconds, Mathf.Infinity, deltaTime);
 
             int before = Mathf.FloorToInt(stride * 2f);
-            stride += rate * deltaTime;
+            stride += stridePace * deltaTime;
+            behind -= (stridePace - usual) * deltaTime;
             bool landed = Mathf.FloorToInt(stride * 2f) != before;
             stride = Mathf.Repeat(stride, 1f);
             if (landed && !feet && steps > 0.3f) Land(stride < 0.5f, 1f + (Dice() * 2f - 1f) * v.variation * 0.7f * Rough * p.unevenness);
@@ -313,6 +323,11 @@ namespace MHZE.FirstPersonController
 
         // ------------------------------------------------------------ the cushion of knees, hips and neck
 
+        // His eyes hold on to a point ahead while his head goes up, down and aside, so what he looks at stays in the middle of the picture.
+        private Vector3 Steady(float distance) => distance <= 0f
+            ? Vector3.zero
+            : new Vector3(Mathf.Atan2(Offset.y, distance), -Mathf.Atan2(Offset.x, distance), 0f) * Mathf.Rad2Deg;
+
         // A head never stops dead: what is between the foot and the eyes gives way. So the head comes after where the step
         // would put it, without swinging past. That takes most from the hardest stops and a little from the whole swing;
         // the swing gets that little back beforehand (Keep), by how often he steps.
@@ -340,7 +355,7 @@ namespace MHZE.FirstPersonController
         }
 
         // Comes after something that moves evenly from one place to the next during the frame. Worked out exactly, so every frame rate gives the same.
-        private static void Follow(ref Vector3 at, ref Vector3 rate, Vector3 from, Vector3 to, float seconds, float deltaTime)
+        internal static void Follow(ref Vector3 at, ref Vector3 rate, Vector3 from, Vector3 to, float seconds, float deltaTime)
         {
             Vector3 pace = (to - from) / deltaTime;
             if (seconds < 0.001f)

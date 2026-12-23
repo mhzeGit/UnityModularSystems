@@ -106,6 +106,10 @@ namespace MHZE.FirstPersonController
         [Header("Landing Effect")]
         [Tooltip("Duration of the landing camera effect in seconds.")]
         public float landingEffectDuration = 0.3f;
+        [Tooltip("A landing this many seconds after the last one or sooner (running down stairs) counts as one more of the same.")]
+        [Min(0f)] public float landingAgainSeconds = 0.8f;
+        [Tooltip("How much of its effect such a landing keeps.")]
+        [Range(0f, 1f)] public float landingAgainShare = 0.3f;
         [Tooltip("Pitch offset over normalized time (0→1) on landing.")]
         public AnimationCurve landingPitchCurve = new AnimationCurve(
             new Keyframe(0f, 2f),

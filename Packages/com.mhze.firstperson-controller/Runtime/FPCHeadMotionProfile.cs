@@ -60,6 +60,11 @@ namespace MHZE.FirstPersonController
         [Tooltip("Seconds the differences between two steps take to come in, so no step jumps.")]
         [Min(0.01f)] public float unevenSeconds = 0.12f;
 
+        [Tooltip("How firmly the stride keeps step with the feet: how much faster it goes for being a whole stride behind them. It never stops to wait for a foot.")]
+        [Min(0f)] public float keepsStep = 3f;
+        [Tooltip("The longest frame the head follows in one go, seconds. After a longer one (the game hangs for a moment) it goes on from where the picture was in place of jumping ahead.")]
+        [Range(0.02f, 0.2f)] public float longestFrame = 0.04f;
+
         [Header("When the feet do not report (no visible body)")]
         [Tooltip("The small steps after stopping, one key for each. x: seconds after he stopped. y: how hard, 1 = a full step.")]
         public AnimationCurve stopSteps = new AnimationCurve(new Keyframe(0.1f, 0.6f), new Keyframe(0.28f, 0.4f), new Keyframe(0.47f, 0.22f));
@@ -148,6 +153,11 @@ namespace MHZE.FirstPersonController
         public FPCHeadGait run = new FPCHeadGait();
         [Tooltip("Seconds the head turns after the body has moved, as a neck does.")]
         [Range(0f, 0.2f)] public float neckSeconds = 0.03f;
+
+        [Tooltip("Metres to the point his eyes hold on to while his head moves up, down and aside: that point stays still in the picture. 0 = they do not. Small is calm close by, 5 to 8 suits rooms.")]
+        [Min(0f)] public float steadyDistance;
+        [Tooltip("Seconds the size of the steps takes to die down when he slows or stops. 0 = the profile's Size Seconds.")]
+        [Min(0f)] public float settleSeconds;
 
         [Header("The landing of a foot, on top of the stride")]
         [Tooltip("x: seconds after the foot landed. y: 1 = as far as the gait's Landing says, below 0 = past where it was. Starts and ends at 0. A quick hard stop, then a small shake that dies out.")]
