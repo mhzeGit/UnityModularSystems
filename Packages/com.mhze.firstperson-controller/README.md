@@ -21,6 +21,9 @@ gamepad's south button, right trigger or a right-stick push.
 On a gamepad, crouch and sprint are toggles by default (`FPCSettings.toggleCrouchOnGamepad`,
 `toggleSprintOnGamepad`); keyboard buttons are unaffected. A toggled sprint ends on a second press,
 on crouch, or when the player stops moving. Pressing sprint also ends a toggled crouch.
+`FirstPersonController.RunsByDefault` (off) turns it round for a part of the game, a fight say: moving means running and the
+same button makes the player walk. `EnableRun(false)` and crouching still stop it, and it comes back without a press.
+`SpeedFovScale` takes the wider view of running back where the player starts and stops all the time.
 
 ## Head motion (1.14.0)
 

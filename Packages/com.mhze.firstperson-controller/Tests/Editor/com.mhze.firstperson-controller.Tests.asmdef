@@ -1,6 +1,6 @@
 {
   "name": "com.mhze.firstperson-controller.Tests",
-  "references": ["com.mhze.firstperson-controller.Runtime"],
+  "references": ["com.mhze.firstperson-controller.Runtime", "Unity.InputSystem", "Unity.InputSystem.TestFramework"],
   "includePlatforms": ["Editor"],
   "optionalUnityReferences": ["TestAssemblies"],
   "autoReferenced": false,

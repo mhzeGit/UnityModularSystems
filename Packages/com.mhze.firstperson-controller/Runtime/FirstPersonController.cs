@@ -198,6 +198,20 @@ namespace MHZE.FirstPersonController
         /// </summary>
         public float SpeedMultiplier { get; set; } = 1f;
 
+        /// <summary>
+        /// While true, moving means running, without a button, and the sprint button makes the player walk (held; on a gamepad with
+        /// <see cref="FPCSettings.toggleSprintOnGamepad"/> until the next press or until he stops). <see cref="EnableRun"/>(false) and
+        /// crouching stop it as ever, and it comes back by itself. A stick pushed a little still goes slowly. Off by default; for a
+        /// part of the game where running is the rule (a fight). Set it back to false afterwards.
+        /// </summary>
+        public bool RunsByDefault { get; set; }
+
+        /// <summary>
+        /// How much of the wider view at speed shows (<see cref="FPCSettings.enableFovSpeedEffect"/>): 1 = as in the settings, 0 = none.
+        /// Lower it where the player starts and stops all the time. A change eases in. Set it back to 1 afterwards.
+        /// </summary>
+        public float SpeedFovScale { get; set; } = 1f;
+
         // --- Head motion API -------------------------------------
 
         /// <summary>
@@ -566,6 +580,7 @@ namespace MHZE.FirstPersonController
             input.lookHeld = IsLookHeld;
             input.toggleCrouchOnGamepad = settings.toggleCrouchOnGamepad && !settings.toggleCrouch;
             input.toggleSprintOnGamepad = settings.toggleSprintOnGamepad;
+            input.runsByDefault = RunsByDefault;
             input.Poll();
             if (!held)
             {
@@ -969,7 +984,7 @@ namespace MHZE.FirstPersonController
             // actualHorizontalSpeed is computed from position delta,
             // so it goes to ~0 when the player is blocked by geometry.
             float t = Mathf.Clamp01(actualHorizontalSpeed / settings.fovSpeedThreshold);
-            float targetFov = Mathf.Lerp(settings.fovBaseValue, settings.fovMaxValue, t);
+            float targetFov = Mathf.Lerp(settings.fovBaseValue, settings.fovMaxValue, t * Mathf.Max(0f, SpeedFovScale));
 
             float speed = targetFov >= currentFov
                 ? settings.fovIncreaseSpeed

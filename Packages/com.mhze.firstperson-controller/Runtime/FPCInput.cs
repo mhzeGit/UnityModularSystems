@@ -44,7 +44,7 @@ namespace MHZE.FirstPersonController
         /// <summary>True while crouch is wanted: the button is held, or a gamepad toggle is on.</summary>
         public bool CrouchHeld => crouchButtonHeld || crouchLatched;
 
-        /// <summary>True while sprint is wanted: the button is held, or a gamepad toggle is on.</summary>
+        /// <summary>True while running is wanted: the button is held or a gamepad toggle is on; with <see cref="runsByDefault"/> while it is not.</summary>
         public bool SprintHeld { get; private set; }
 
         /// <summary>Jump was released this frame.</summary>
@@ -61,9 +61,17 @@ namespace MHZE.FirstPersonController
         /// <summary>A gamepad press switches sprint on until it is pressed again or the player stops moving.</summary>
         public bool toggleSprintOnGamepad;
 
+        /// <summary>
+        /// Moving means running, without a button. The sprint button makes the player walk then: while it is held, on a gamepad with
+        /// the toggle until it is pressed again or the player stops.
+        /// </summary>
+        public bool runsByDefault;
+
         private bool crouchButtonHeld;
         private bool crouchLatched;
-        private bool sprintLatched;
+        private bool sprintLatched;     // the button's own way of going is on: running, or walking for one who runs by default
+        private bool ranByDefault;
+        private bool sprintHeldOver;    // still held from before runsByDefault changed: it means nothing until it is let go
         private bool wasMoving;
 
         // When the pointer is caught again it jumps to the middle of the window, and Windows reports that as mouse movement.
@@ -177,7 +185,7 @@ namespace MHZE.FirstPersonController
                 }
             }
 
-            if (sprintAction != null)
+            if (sprintAction != null || runsByDefault || ranByDefault)
                 PollSprint();
 
             if (jumpAction != null && jumpEnabled)
@@ -204,21 +212,31 @@ namespace MHZE.FirstPersonController
 
         private void PollSprint()
         {
-            InputAction action = sprintAction.action;
-            bool toggled = toggleSprintOnGamepad && IsPad(action.activeControl);
+            InputAction action = sprintAction != null ? sprintAction.action : null;
+            bool toggled = action != null && toggleSprintOnGamepad && IsPad(action.activeControl);
+            bool held = action != null && action.IsPressed();
+            if (runsByDefault != ranByDefault)
+            {
+                ranByDefault = runsByDefault;
+                sprintLatched = false;
+                sprintHeldOver = held;
+            }
+
+            if (!held) sprintHeldOver = false;
 
             // Stopping ends a toggled sprint; a press while standing still waits for the next move.
             bool moving = MoveInput.sqrMagnitude > 0.01f;
             if (wasMoving && !moving) sprintLatched = false;
             wasMoving = moving;
 
-            if (sprintEnabled && action.WasPressedThisFrame())
+            if (sprintEnabled && action != null && action.WasPressedThisFrame())
             {
                 sprintLatched = toggled && !sprintLatched;
-                if (sprintLatched) crouchLatched = false;
+                if (sprintLatched && !runsByDefault) crouchLatched = false;
             }
 
-            SprintHeld = sprintEnabled && (sprintLatched || (!toggled && action.IsPressed()));
+            bool button = sprintLatched || (!toggled && held && !sprintHeldOver);
+            SprintHeld = sprintEnabled && button != runsByDefault;
         }
 
         /// <summary>
@@ -269,6 +287,7 @@ namespace MHZE.FirstPersonController
             crouchButtonHeld = false;
             crouchLatched = false;
             sprintLatched = false;
+            sprintHeldOver = false;
             wasMoving = false;
             SprintHeld = false;
             JumpReleased = false;
