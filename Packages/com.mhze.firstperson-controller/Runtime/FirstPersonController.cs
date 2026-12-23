@@ -41,6 +41,7 @@ namespace MHZE.FirstPersonController
         private FPCForceLook forceLook;
         private FPCForceMove forceMove;
         private FPCHeadbob headbob;
+        private FPCHeadMotion headMotion;
         private FPCCameraEffects cameraEffects;
 
         // State
@@ -60,6 +61,7 @@ namespace MHZE.FirstPersonController
 
         // Camera smoothing (unparented follow)
         private GameObject cameraSmoother;
+        private Vector3 cameraSmoothPosition;   // without the head motion, which is added on top
         private Vector3 cameraSmoothVelocity;
 
         // --- Context menu ----------------------------------------
@@ -181,6 +183,41 @@ namespace MHZE.FirstPersonController
         /// </summary>
         public float SpeedMultiplier { get; set; } = 1f;
 
+        // --- Head motion API -------------------------------------
+
+        /// <summary>
+        /// How much of the head motion (<see cref="FPCSettings.headMotion"/>) shows: 0 = none, 1 = as in its profile. For an
+        /// options menu; the profile itself is never modified.
+        /// </summary>
+        public float HeadMotionStrength
+        {
+            get => headMotionStrength;
+            set => headMotionStrength = Mathf.Max(0f, value);
+        }
+        private float headMotionStrength = 1f;
+
+        /// <summary>
+        /// Scales the head motion for a moment of play (1 = unchanged, 0 = none), on top of the player's own
+        /// <see cref="HeadMotionStrength"/>: calmer while aiming, say. It applies at once, so ease it from the caller, and set
+        /// it back to 1 afterwards.
+        /// </summary>
+        public float HeadMotionScale { get; set; } = 1f;
+
+        /// <summary>The head motion now, read-only: its offset, tilt and place in the stride. Null without a profile.</summary>
+        public FPCHeadMotion HeadMotion => headMotion;
+
+        /// <summary>
+        /// World vector from where the moved camera takes a thing carried in view to where it belongs (hands follow the head
+        /// partly and late). <see cref="FPCCarriedMotion"/> applies it.
+        /// </summary>
+        public Vector3 CarriedMotion => headMotion != null ? InPlayerFrame(headMotion.CarriedOffset) : Vector3.zero;
+
+        /// <summary>
+        /// Tell the controller that a foot of the player's visible body has landed, so the head dips on the step. Without
+        /// calls the dips keep the rhythm of the profile's stride length.
+        /// </summary>
+        public void FootLanded() => headMotion?.FootLanded();
+
         public event Action<FPCState> OnStateChanged;
         public event Action OnCrouchStarted;
         public event Action OnCrouchEnded;
@@ -291,6 +328,7 @@ namespace MHZE.FirstPersonController
         /// </summary>
         public void SetPosition(Vector3 position)
         {
+            CutHeadMotionIfFar(position);
             movement?.Teleport(position, transform.rotation);
             headbob?.Snap();
             cameraEffects?.Snap();
@@ -311,6 +349,7 @@ namespace MHZE.FirstPersonController
 
         public void SetPositionAndRotation(Vector3 position, Quaternion rotation)
         {
+            CutHeadMotionIfFar(position);
             movement?.Teleport(position, rotation);
             look?.SyncWithTransform();
             headbob?.Snap();
@@ -412,7 +451,8 @@ namespace MHZE.FirstPersonController
             if (playerCamera != null && cachedCameraPivot != null)
             {
                 cameraSmoother = new GameObject("CameraSmoother");
-                cameraSmoother.transform.position = cachedCameraPivot.position;
+                cameraSmoothPosition = cachedCameraPivot.position;
+                cameraSmoother.transform.position = cameraSmoothPosition;
                 cameraSmoother.transform.rotation = cachedCameraPivot.rotation;
                 playerCamera.transform.SetParent(cameraSmoother.transform, true);
                 playerCamera.transform.localPosition = Vector3.zero;
@@ -436,7 +476,12 @@ namespace MHZE.FirstPersonController
 
         private void Update()
         {
-            if (!controlsEnabled || settings == null || movement == null) return;
+            if (settings == null || movement == null) return;
+            if (!controlsEnabled)
+            {
+                FadeHeadMotion();
+                return;
+            }
 
             // --- Cursor management -------------------------------
             if (lookHolds.Count > 0) lookHolds.RemoveWhere(IsDestroyed);
@@ -499,6 +544,9 @@ namespace MHZE.FirstPersonController
             ApplyCameraCrouchOffset();
             if (!held) ApplyFovSpeedEffect();
 
+            ApplyHeadMotionStrength();
+            headMotion?.Update(Time.deltaTime, held ? 0f : WalkedDistance(displacement),
+                movement.IsGrounded, movement.GetCrouchNormalized(), PlayerMovesAndLooks);
             ApplyCameraSmoothing();
 
             if (!held)
@@ -506,7 +554,7 @@ namespace MHZE.FirstPersonController
                 if (cameraEffects != null)
                     cameraEffects.Revert();
 
-                if (headbob != null)
+                if (headbob != null && headMotion == null)
                     headbob.Update(actualHorizontalSpeed, movement.IsGrounded, Time.deltaTime);
 
                 if (cameraEffects != null)
@@ -612,6 +660,8 @@ namespace MHZE.FirstPersonController
             forceLook = new FPCForceLook(look, settings);
             forceMove = new FPCForceMove(movement, settings);
             headbob = new FPCHeadbob(playerCamera.transform, settings.headbobSettings);
+            if (settings.headMotion != null)
+                headMotion = new FPCHeadMotion(settings.headMotion);
             cameraEffects = new FPCCameraEffects(playerCamera.transform, settings);
 
             movement.OnCrouchStarted += () => OnCrouchStarted?.Invoke();
@@ -643,16 +693,60 @@ namespace MHZE.FirstPersonController
         {
             if (cameraSmoother == null || cachedCameraPivot == null) return;
 
-            cameraSmoother.transform.position = Vector3.SmoothDamp(
-                cameraSmoother.transform.position,
+            cameraSmoothPosition = Vector3.SmoothDamp(
+                cameraSmoothPosition,
                 cachedCameraPivot.position,
                 ref cameraSmoothVelocity,
                 settings.cameraSmoothTime);
 
+            cameraSmoother.transform.position = cameraSmoothPosition + HeadShift;
             cameraSmoother.transform.rotation = ViewRotation();
         }
 
-        private Quaternion ViewRotation() => cachedCameraPivot.rotation * Quaternion.Euler(0f, 0f, CameraRoll);
+        private Quaternion ViewRotation() => cachedCameraPivot.rotation * Quaternion.Euler(0f, 0f, CameraRoll + (headMotion?.Roll ?? 0f));
+
+        // --- Head motion -----------------------------------------
+
+        private void ApplyHeadMotionStrength()
+        {
+            if (headMotion != null) headMotion.Strength = headMotionStrength * Mathf.Max(0f, HeadMotionScale);
+        }
+
+        private Vector3 HeadShift => headMotion != null ? InPlayerFrame(headMotion.Offset) : Vector3.zero;
+
+        // Up is the world's up and sideways is the body's, wherever the view points.
+        private Vector3 InPlayerFrame(Vector3 offset) => transform.right * offset.x + Vector3.up * offset.y;
+
+        // What he walked himself: not the steps he makes against a wall, nor what a lift or a push moves him.
+        private float WalkedDistance(Vector3 moved)
+        {
+            Vector3 own = movement.Velocity;
+            return Mathf.Min(new Vector2(moved.x, moved.z).magnitude, new Vector2(own.x, own.z).magnitude * Time.deltaTime);
+        }
+
+        // The head moves with the player's own walking and looking. When a script takes either, it fades out.
+        private bool PlayerMovesAndLooks => !IsBodyHeld && !IsLookHeld && !IsForceLooking && !IsSoftLookLocked
+                                            && input.lookEnabled && (input.moveEnabled || IsForceMoving);
+
+        // With the controls off nothing else moves the camera from here, and a cutscene may be moving it: only the head
+        // motion still on it is taken off, as differences.
+        private void FadeHeadMotion()
+        {
+            lastPosition = transform.position;
+            if (headMotion == null || cameraSmoother == null) return;
+            Vector3 shift = HeadShift;
+            float roll = headMotion.Roll;
+            ApplyHeadMotionStrength();
+            headMotion.Update(Time.deltaTime, 0f, movement.IsGrounded, movement.GetCrouchNormalized(), false);
+            cameraSmoother.transform.position += HeadShift - shift;
+            if (headMotion.Roll != roll) cameraSmoother.transform.rotation *= Quaternion.Euler(0f, 0f, headMotion.Roll - roll);
+        }
+
+        // A script that walks the player along step by step keeps what is left of the motion fading; a jump elsewhere is a cut.
+        private void CutHeadMotionIfFar(Vector3 position)
+        {
+            if (headMotion != null && (position - transform.position).sqrMagnitude > 1f) headMotion.Cut();
+        }
 
         // A body that starts or stops being held carries no speed, effect or measured motion across.
         private void RestBody()
@@ -672,7 +766,8 @@ namespace MHZE.FirstPersonController
         {
             if (cameraSmoother == null || cachedCameraPivot == null) return;
 
-            cameraSmoother.transform.position = cachedCameraPivot.position;
+            cameraSmoothPosition = cachedCameraPivot.position;
+            cameraSmoother.transform.position = cameraSmoothPosition + HeadShift;
             cameraSmoother.transform.rotation = ViewRotation();
             cameraSmoothVelocity = Vector3.zero;
         }

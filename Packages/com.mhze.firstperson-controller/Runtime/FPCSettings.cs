@@ -125,8 +125,12 @@ namespace MHZE.FirstPersonController
         [Tooltip("Maximum clamp for the velocity-based multiplier.")]
         public float landingVelocityMaxMultiplier = 3f;
 
-        [Header("Headbob")]
-        [Tooltip("Headbob settings asset. Controls per-state position/rotation oscillation.")]
+        [Header("Head Motion")]
+        [Tooltip("Steps, sway, settling and breathing of the player's head, as curves. Empty = none, and the older Headbob Settings below apply.")]
+        public FPCHeadMotionProfile headMotion;
+
+        [Header("Headbob (older, plain sine waves)")]
+        [Tooltip("Headbob settings asset. Controls per-state position/rotation oscillation. Not used when Head Motion is set.")]
         public FPCHeadbobSettings headbobSettings;
 
         [Header("State")]

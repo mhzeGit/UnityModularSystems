@@ -1,7 +1,7 @@
 # First Person Controller
 
 A compact first-person controller (CharacterController or Rigidbody driver) with walking, running,
-crouching, jumping, head bob, camera effects and scripted look and move. `FirstPersonController`
+crouching, jumping, head motion, camera effects and scripted look and move. `FirstPersonController`
 is the entry point; `FPCSettings` holds the tuning values.
 
 The controller checks headroom across the capsule width before and during standing. In hold mode,
@@ -21,6 +21,40 @@ gamepad's south button, right trigger or a right-stick push.
 On a gamepad, crouch and sprint are toggles by default (`FPCSettings.toggleCrouchOnGamepad`,
 `toggleSprintOnGamepad`); keyboard buttons are unaffected. A toggled sprint ends on a second press,
 on crouch, or when the player stops moving. Pressing sprint also ends a toggled crouch.
+
+## Head motion (1.11.0)
+
+The head dips with every step, sways with every stride, settles once after stopping and breathes while standing.
+Assign an `FPCHeadMotionProfile` (**Create > First Person Controller > Head Motion Profile**) as `Head Motion` on the
+`FPCSettings`; without one there is no such motion (the older `FPCHeadbobSettings` sine waves still work then).
+
+- **Driven by the distance really walked**: the rhythm fits the speed, sideways and backwards too, and nothing happens
+  against a wall or on a lift. The same at every frame rate.
+- **The aim stays true**: the eyes are moved and tilted a little (roll), the view is never turned. Up is the world's up,
+  also when looking down.
+- **Fades by itself** when the game takes the walking or the view: `DisableControls`, `HoldBody`, `HoldLook`,
+  `ForceLookAt`, a soft look lock, `EnableMove(false)`, `EnableLook(false)`, a seat. In the air the steps fade; the landing is
+  the settings' own landing effect. `SetPosition` farther than 1 m away is a cut.
+- `HeadMotionStrength` (0 = off, 1 = as in the profile) is for an options menu. `HeadMotionScale` (1 = unchanged) multiplies
+  it for a moment of play, such as aiming: it applies at once, so ease it from the caller and set it back to 1 afterwards.
+- `FootLanded()`: call it when a foot of a visible body lands (First Person Body: `FirstPersonLegs.Stepped`) and the dips fall
+  on the steps. With quick little steps one dip spans two or three of them: `strideLength` decides how many.
+- `FPCCarriedMotion` on an arm rig, torch or weapon under the camera lets it go along partly and late instead of being glued
+  to the screen. Not for a weapon with a walking motion of its own.
+- `HeadMotion` gives the offset, tilt and place in the stride (0 = left foot lands, 0.5 = right), so other motion can keep step.
+
+The profile's curves (read live, so edits show at once in Play Mode):
+
+| Field | x | y |
+| --- | --- | --- |
+| `stepDrop` | one dip, 0 = the foot lands | 0 = standing height, -1 = lowest; loops |
+| `stepSway` | one stride (two dips), 0 = left foot lands | -1 = far left, 1 = far right; loops |
+| `strideLength`, `dropHeight`, `swayWidth`, `leanAngle` | speed, m/s | metres per stride; metres; metres to each side; degrees |
+| `settle`, `settleDepth` | time over `settleSeconds`; the speed he stopped from | share of the depth; metres |
+| `breath`, `effort` | one breath; speed | 0 = out, 1 = in; how out of breath it makes him, 0 to 1 |
+
+`crouchedShare`, `stepVariation`, the breathing's lengths and heights (`x` rested, `y` out of breath) and all fade times are
+plain numbers with tooltips.
 
 ## Scripted control
 
