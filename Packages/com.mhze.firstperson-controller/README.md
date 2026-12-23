@@ -22,10 +22,10 @@ On a gamepad, crouch and sprint are toggles by default (`FPCSettings.toggleCrouc
 `toggleSprintOnGamepad`); keyboard buttons are unaffected. A toggled sprint ends on a second press,
 on crouch, or when the player stops moving. Pressing sprint also ends a toggled crouch.
 
-## Head motion (1.12.0)
+## Head motion (1.13.0)
 
-The head moves as a real one does: six movements over a stride (up, side, forward, nod, turn, lean), a hard landing on every
-footfall, the body leaning into a start, a stop and a turn, no two steps alike, and breathing while standing.
+The head moves as a real one does: six movements over a stride (up, side, forward, nod, turn, lean), a landing with weight on
+every footfall, the body leaning into a start, a stop and a turn, no two steps alike, and breathing while standing.
 Assign an `FPCHeadMotionProfile` (**Create > First Person Controller > Head Motion Profile**) as `Head Motion` on the
 `FPCSettings`; without one there is no such motion (the older `FPCHeadbobSettings` sine waves still work then).
 
@@ -33,7 +33,12 @@ Assign an `FPCHeadMotionProfile` (**Create > First Person Controller > Head Moti
   its inspector, also in Play Mode). A new profile has three, `FPCHeadMotionPresets`: natural, heavy, and rough like a body
   camera. Their strides are those of real people from the CMU motion capture database.
 - **Stronger or weaker**: `strength` for everything, `location`, `rotation`, `impact` and `unevenness` for a part of it. 1 = as the
-  version was made, up to 3.
+  version was made, up to 3. `roll` is the tilt to the left and right alone, from every source (stride, landing, turning, strafing):
+  0.33 by default, because the 1 of real people is a lot on a screen.
+- **Soft or hard landings**: `landingSoftness`, 0 to 1, default 0.7. 0 plays the curves as they are: a dead stop and a short shake.
+  Above it knees, hips and neck give way: the fall runs out over about a tenth of a second into a round low point, the turning comes a little later, the
+  shake becomes one slow nod. The size stays about the same (`cushionKeepsSize`), only the suddenness goes: running in the
+  heavy version from 7 g to about 3 g; people measured 2 g. `cushionSeconds` and `cushionNodLonger` say how much 1 is. What is carried follows the softened head.
 - **The feet lead.** With a visible body (First Person Body: `FirstPersonLegs`), call every frame `FootComing(left, seconds,
   interval, weight)` with its `TryGetNextStep`, and `FootLanded(left, weight)` on its `Stepped`: the head falls with the foot
   and takes the blow when it lands. Without calls, or when they stop, the distance really walked sets the rhythm
@@ -43,7 +48,7 @@ Assign an `FPCHeadMotionProfile` (**Create > First Person Controller > Head Moti
   drawn (`Application.onBeforeRender` to the end of rendering). Rays, shots and scripts that read or pose the camera meet the look the
   player chose. That point moves a little in the picture: add `AimOnScreen` (half screen heights from the middle) to a
   crosshair and it marks it exactly. Something that must match the drawn picture but is made before it (a planar mirror) turns
-  its camera by `PictureTurn`.
+  its camera by `PictureTurn`. A script that draws the player's camera itself (a photo, a film) gets the turned picture too.
 - **Fades by itself** when the game takes the walking or the view: `DisableControls`, `HoldBody`, `HoldLook`,
   `ForceLookAt`, a soft look lock, `EnableMove(false)`, `EnableLook(false)`, a seat. In the air the steps fade; the landing is
   the settings' own landing effect. `SetPosition` farther than 1 m away is a cut. With the component switched off while time

@@ -22,8 +22,12 @@ namespace MHZE.FirstPersonController
         [Range(0f, 3f)] public float location = 1f;
         [Tooltip("How far the head turns: nod, turn, lean.")]
         [Range(0f, 3f)] public float rotation = 1f;
+        [Tooltip("How far the head tilts to the left and right, as a share of what the versions hold (it is part of Rotation too). 1 = as much as on the real people they come from, which is a lot on a screen.")]
+        [Range(0f, 3f)] public float roll = 0.33f;
         [Tooltip("How hard each foot lands.")]
         [Range(0f, 3f)] public float impact = 1f;
+        [Tooltip("How softly each foot lands. 0 = a hard stop, with a short shake. 1 = very soft: the fall runs out slowly into a round low point. The size of the movement stays about the same.")]
+        [Range(0f, 1f)] public float landingSoftness = 0.7f;
         [Tooltip("How much one step differs from the next.")]
         [Range(0f, 3f)] public float unevenness = 1f;
 
@@ -39,6 +43,14 @@ namespace MHZE.FirstPersonController
         public AnimationCurve strideLength = Line(new Vector2(0f, 0.7f), new Vector2(1f, 1.2f), new Vector2(2.5f, 2.1f), new Vector2(4.5f, 3.55f), new Vector2(7.5f, 4.3f));
         [Tooltip("Share of the steps left while crouching.")]
         [Range(0f, 1f)] public float crouchedShare = 0.55f;
+
+        [Header("The cushion of knees, hips and neck (Landing Softness)")]
+        [Tooltip("Its seconds at a softness of 1. x: how far the head travels. y: how it turns, which comes a little later.")]
+        public Vector2 cushionSeconds = new Vector2(0.07f, 0.085f);
+        [Tooltip("How much of the size the cushion takes is given back. 1 = the swing of the steps keeps its size, a little more makes up for the hard stop that is gone. 0 = softer is smaller.")]
+        [Range(0f, 2f)] public float cushionKeepsSize = 1.15f;
+        [Tooltip("How much longer the nod after a landing takes at a softness of 1, as a share: one slow nod in place of a shake.")]
+        [Min(0f)] public float cushionNodLonger = 1.2f;
 
         [Header("Following")]
         [Tooltip("Seconds the size of the steps takes to follow a change of speed.")]

@@ -770,6 +770,17 @@ namespace MHZE.FirstPersonController
             if (headMotion == null || playerCamera == null || !playerCamera.isActiveAndEnabled) return;
             // Switched off by a pause menu, the picture stays as it is; switched off while the game runs on, the motion fades.
             if (!isActiveAndEnabled && Time.deltaTime > 0f) FadeHeadMotion();
+            TurnPicture();
+        }
+
+        // A picture of the player's view that a script draws by itself, after the frame's own (a photo, a film): as the frame showed it.
+        private void OnPictureBegins(UnityEngine.Rendering.ScriptableRenderContext context, System.Collections.Generic.List<Camera> cameras)
+        {
+            if (!pictureTurned && headMotion != null && playerCamera != null && cameras.Contains(playerCamera)) TurnPicture();
+        }
+
+        private void TurnPicture()
+        {
             if (headMotion.Turn == Vector3.zero) return;
             Transform eyes = playerCamera.transform;
             trueLook = eyes.localRotation;
@@ -798,6 +809,7 @@ namespace MHZE.FirstPersonController
         private void ListenToRendering(bool on)
         {
             Application.onBeforeRender -= OnBeforeRender;
+            UnityEngine.Rendering.RenderPipelineManager.beginContextRendering -= OnPictureBegins;
             UnityEngine.Rendering.RenderPipelineManager.endContextRendering -= OnPictureDrawn;
             Camera.onPostRender -= OnPictureDrawn; // the built-in pipeline
             if (!on)
@@ -806,6 +818,7 @@ namespace MHZE.FirstPersonController
                 return;
             }
             Application.onBeforeRender += OnBeforeRender;
+            UnityEngine.Rendering.RenderPipelineManager.beginContextRendering += OnPictureBegins;
             UnityEngine.Rendering.RenderPipelineManager.endContextRendering += OnPictureDrawn;
             Camera.onPostRender += OnPictureDrawn;
         }

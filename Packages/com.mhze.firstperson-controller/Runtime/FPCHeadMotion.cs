@@ -5,8 +5,8 @@ namespace MHZE.FirstPersonController
 {
     /// <summary>
     /// The movement of the player's head: a real stride of six movements (up, side, forward, nod, turn, lean) for walking and
-    /// for running, a hard landing on every footfall, the body leaning into a start, a stop and a turn, no two steps alike,
-    /// and breathing while he stands. The visible body's feet set the rhythm when they report (<see cref="FootComing"/>,
+    /// for running, a landing with weight on every footfall, hard or cushioned, the body leaning into a start, a stop and a turn,
+    /// no two steps alike, and breathing while he stands. The visible body's feet set the rhythm when they report (<see cref="FootComing"/>,
     /// <see cref="FootLanded(bool,float)"/>); without them the distance really walked does. It only works out how far the
     /// eyes are moved and turned; <see cref="FirstPersonController"/> puts that on its camera. All shapes and numbers are in
     /// the <see cref="FPCHeadMotionProfile"/>.
@@ -62,6 +62,9 @@ namespace MHZE.FirstPersonController
         private int stopStep = 99;
         private float breathAt, breathLength = 1f, breathDepth = 1f, effort, shiftAt, shiftLength = 1f, still = 1f, stillRate;
         private Pose carried, carriedRate;
+        private Pose wanted, soft, softRate; // the cushion: where the head would be without it, and where it is
+        private Pose perStep = One, perStride = One; // what gives the swing its size back behind the cushion
+        private float stepSeconds = 0.4f, nodMiddle;
         private uint seed = 2463534242u;     // its own dice: the game's random numbers stay as they are
 
         private static readonly Pose One = new Pose { move = Vector3.one, turn = Vector3.one };
@@ -127,6 +130,7 @@ namespace MHZE.FirstPersonController
 
             for (int i = 0; i < landings.Length; i++) landings[i].age += deltaTime;
             Walk(v, deltaTime, speed);
+            Keep(deltaTime);
             Push(deltaTime, walking);
             Breathe(deltaTime, speed);
             Uneven(deltaTime);
@@ -138,10 +142,11 @@ namespace MHZE.FirstPersonController
             head.turn.x += p.stairsLean.x * stairs * (climb > 0f ? 1f : 0.5f);
             head.move.z += p.stairsLean.y * climb * size;
             Pose lean = Leaning(v, Quaternion.Inverse(facing)) * steps;
-            Pose hits = Landings(v, run) * (steps * Mathf.Lerp(1f, p.crouchedShare, crouched) * (1f + p.stairsImpact * Mathf.Abs(climb)) * p.impact);
+            Pose hits = Landings(v, run, deltaTime) * (steps * Mathf.Lerp(1f, p.crouchedShare, crouched) * (1f + p.stairsImpact * Mathf.Abs(climb)) * p.impact);
             Pose idle = Standing(deltaTime, size) * view;
 
-            Pose all = head + lean + hits + idle;
+            Pose all = Cushion(head + lean + hits + idle, deltaTime);
+            all.turn.z *= p.roll;
             Offset = all.move * (Strength * p.strength * p.location);
             Turn = all.turn * (Strength * p.strength * p.rotation);
 
@@ -177,12 +182,12 @@ namespace MHZE.FirstPersonController
         public void Cut()
         {
             pace = paceRate = shoveFrom = shoveStart = shoveStop = shoveTurn = Vector3.zero;
-            gait = gaitRate = topSpeed = climb = climbRate = 0f;
+            gait = gaitRate = topSpeed = climb = climbRate = nodMiddle = 0f;
             stopStep = 99;
             shoveCount = 0;
             for (int i = 0; i < landings.Length; i++) landings[i].age = float.MaxValue;
             Offset = Turn = CarriedOffset = CarriedTurn = Vector3.zero;
-            carried = carriedRate = default;
+            carried = carriedRate = wanted = soft = softRate = default;
         }
 
         // ------------------------------------------------------------ the stride
@@ -190,7 +195,12 @@ namespace MHZE.FirstPersonController
         private Pose StrideNow(FPCHeadMotionVersion v, float run)
         {
             float late = Mathf.Repeat(stride - v.neckSeconds / Mathf.Max(0.2f, 2f * comingInterval), 1f);
-            return Pose.Lerp(At(v.walk, stride, late), At(v.run, stride, late), run);
+            Pose now = Pose.Lerp(At(v.walk, stride, late), At(v.run, stride, late), run);
+            if (p.landingSoftness <= 0f) return now;
+            // What both feet do alike swings once a step, what they do differently (side to side, a limp) once in two.
+            float x = Mathf.Repeat(stride + 0.5f, 1f), xLate = Mathf.Repeat(late + 0.5f, 1f);
+            Pose other = Pose.Lerp(At(v.walk, x, xLate), At(v.run, x, xLate), run);
+            return Pose.Scale((now + other) * 0.5f, perStep) + Pose.Scale((now - other) * 0.5f, perStride);
         }
 
         private static Pose At(FPCHeadGait g, float x, float late) => new Pose
@@ -277,23 +287,72 @@ namespace MHZE.FirstPersonController
             strayTo = new Pose { move = Any() * metres, turn = Any() * degrees };
         }
 
-        private Pose Landings(FPCHeadMotionVersion v, float run)
+        private Pose Landings(FPCHeadMotionVersion v, float run, float deltaTime)
         {
             Pose sum = default;
             float lasts = v.landing.length > 0 ? v.landing[v.landing.length - 1].time : 0f;
-            float late = v.neckSeconds * 0.5f;
+            float late = v.neckSeconds * 0.5f, longer = 1f + Mathf.Max(0f, p.cushionNodLonger) * p.landingSoftness;
             FPCHeadGait a = v.walk, b = v.run;
+            float drop = Mathf.Lerp(a.landingDrop, b.landingDrop, run) * perStep.move.y, ahead = Mathf.Lerp(a.landingForward, b.landingForward, run) * perStep.move.z;
+            float nod = Mathf.Lerp(a.landingNod, b.landingNod, run) * perStep.turn.x, tilt = Mathf.Lerp(a.landingLean, b.landingLean, run) * perStride.turn.z;
             for (int i = 0; i < landings.Length; i++)
             {
                 Landing hit = landings[i];
-                if (hit.age > lasts + late) continue;
-                float body = v.landing.Evaluate(hit.age) * hit.size, neck = hit.age > late ? v.landing.Evaluate(hit.age - late) * hit.size : 0f;
-                sum.move.y -= Mathf.Lerp(a.landingDrop, b.landingDrop, run) * body;
-                sum.move.z += Mathf.Lerp(a.landingForward, b.landingForward, run) * body;
-                sum.turn.x += Mathf.Lerp(a.landingNod, b.landingNod, run) * neck;
-                sum.turn.z += Mathf.Lerp(a.landingLean, b.landingLean, run) * neck * (hit.left ? 1f : -1f);
+                if (hit.age > lasts * longer + late) continue;
+                float body = v.landing.Evaluate(hit.age) * hit.size, neck = hit.age > late ? v.landing.Evaluate((hit.age - late) / longer) * hit.size : 0f;
+                sum.move.y -= drop * body;
+                sum.move.z += ahead * body;
+                sum.turn.x += nod * neck;
+                sum.turn.z += tilt * neck * (hit.left ? 1f : -1f);
             }
+            // Longer nods run into each other; without this he would look down more, the softer he lands.
+            nodMiddle = Mathf.Lerp(nodMiddle, sum.turn.x, 1f - Mathf.Exp(-deltaTime / 0.6f));
+            sum.turn.x -= nodMiddle * (1f - 1f / longer);
             return sum;
+        }
+
+        // ------------------------------------------------------------ the cushion of knees, hips and neck
+
+        // A head never stops dead: what is between the foot and the eyes gives way. So the head comes after where the step
+        // would put it, without swinging past. That takes most from the hardest stops and a little from the whole swing;
+        // the swing gets that little back beforehand (Keep), by how often he steps.
+        private Pose Cushion(Pose to, float deltaTime)
+        {
+            Follow(ref soft.move, ref softRate.move, wanted.move, to.move, p.cushionSeconds.x * p.landingSoftness, deltaTime);
+            Follow(ref soft.turn, ref softRate.turn, wanted.turn, to.turn, p.cushionSeconds.y * p.landingSoftness, deltaTime);
+            wanted = to;
+            return soft;
+        }
+
+        private void Keep(float deltaTime)
+        {
+            stepSeconds = Mathf.Lerp(stepSeconds, comingInterval, 1f - Mathf.Exp(-deltaTime / 0.15f));
+            float body = p.cushionSeconds.x * p.landingSoftness, neck = p.cushionSeconds.y * p.landingSoftness;
+            float step = Mathf.Max(0.22f, stepSeconds); // hurried little steps come out smaller
+            perStep = new Pose { move = Vector3.one * Kept(body, step), turn = Vector3.one * Kept(neck, step) };
+            perStride = new Pose { move = Vector3.one * Kept(body, 2f * step), turn = Vector3.one * Kept(neck, 2f * step) };
+        }
+
+        private float Kept(float cushion, float swing)
+        {
+            float slow = 2f * Mathf.PI * cushion * p.cushionKeepsSize / swing;
+            return 1f + slow * slow;
+        }
+
+        // Comes after something that moves evenly from one place to the next during the frame. Worked out exactly, so every frame rate gives the same.
+        private static void Follow(ref Vector3 at, ref Vector3 rate, Vector3 from, Vector3 to, float seconds, float deltaTime)
+        {
+            Vector3 pace = (to - from) / deltaTime;
+            if (seconds < 0.001f)
+            {
+                at = to;
+                rate = pace;
+                return;
+            }
+            float w = 1f / seconds, fade = Mathf.Exp(-w * deltaTime);
+            Vector3 behind = pace * (2f * seconds), off = at - from + behind, push = rate - pace + off * w;
+            at = to - behind + (off + push * deltaTime) * fade;
+            rate = pace + (push - (off + push * deltaTime) * w) * fade;
         }
 
         // ------------------------------------------------------------ leaning into a start, a stop, a turn

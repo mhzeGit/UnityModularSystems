@@ -64,10 +64,10 @@ namespace MHZE.FirstPersonController.Tests
         }
 
         [Test]
-        public void EveryFootfallIsAHardStop()
+        public void WithoutTheCushionEveryFootfallIsAHardStop()
         {
             // The fastest way down comes at the landing, and it is faster than any way up.
-            _profile.unevenness = 0f;
+            _profile.unevenness = _profile.landingSoftness = 0f;
             var motion = new FPCHeadMotion(_profile);
             Run(motion, 2f, 7.5f, 120, interval: 0.29f);
             float sinceLanding = 0.29f, down = 0f, up = 0f, downAt = 0f, before = motion.Offset.y;
@@ -92,6 +92,77 @@ namespace MHZE.FirstPersonController.Tests
             }
             Assert.That(downAt, Is.LessThan(0.05f));
             Assert.That(down, Is.GreaterThan(up));
+        }
+
+        // How far the head goes and how suddenly it does so (metres, metres a second squared, degrees of nod and of tilt), running.
+        private static void Measure(FPCHeadMotion motion, out float size, out float sudden, out float nod, out float tilt)
+        {
+            const float Dt = 1f / 120f;
+            Run(motion, 2f, 7.5f, 120, interval: 0.29f);
+            float low = float.MaxValue, high = float.MinValue, nodLow = float.MaxValue, nodHigh = float.MinValue, next = 0.29f, before = motion.Offset.y, speed = 0f;
+            bool left = true;
+            sudden = tilt = 0f;
+            for (int i = 0; i < 360; i++)
+            {
+                next -= Dt;
+                if (next <= 0f)
+                {
+                    motion.FootLanded(left);
+                    left = !left;
+                    next += 0.29f;
+                }
+                motion.FootComing(left, next, 0.29f);
+                motion.Update(Dt, new Vector3(0f, 0f, 7.5f * Dt), 0f, Quaternion.identity, true, 0f, true);
+                float now = (motion.Offset.y - before) / Dt;
+                if (i > 60) sudden = Mathf.Max(sudden, Mathf.Abs(now - speed) / Dt);
+                speed = now;
+                before = motion.Offset.y;
+                if (i <= 60) continue;
+                low = Mathf.Min(low, before);
+                high = Mathf.Max(high, before);
+                nodLow = Mathf.Min(nodLow, motion.Turn.x);
+                nodHigh = Mathf.Max(nodHigh, motion.Turn.x);
+                tilt = Mathf.Max(tilt, Mathf.Abs(motion.Turn.z));
+            }
+            size = high - low;
+            nod = nodHigh - nodLow;
+        }
+
+        [Test]
+        public void TheCushionTakesTheHardStopAndLeavesTheSize()
+        {
+            _profile.unevenness = 0f;
+            for (int v = 0; v < _profile.versions.Length; v++)
+            {
+                _profile.version = v;
+                float usual = _profile.landingSoftness;
+                _profile.landingSoftness = 0f;
+                Measure(new FPCHeadMotion(_profile), out float hardSize, out float hard, out float hardNod, out _);
+                _profile.landingSoftness = usual;
+                Measure(new FPCHeadMotion(_profile), out float size, out float soft, out float nod, out _);
+                _profile.landingSoftness = 1f;
+                Measure(new FPCHeadMotion(_profile), out float softestSize, out float softest, out _, out _);
+                _profile.landingSoftness = usual;
+                string name = _profile.versions[v].name;
+                Assert.That(size, Is.InRange(hardSize * 0.85f, hardSize * 1.3f), name);
+                Assert.That(softestSize, Is.InRange(hardSize * 0.8f, hardSize * 1.4f), name);
+                Assert.That(nod, Is.InRange(hardNod * 0.6f, hardNod * 1.7f), name);
+                Assert.That(soft, Is.LessThan(hard * 0.65f), name);
+                Assert.That(softest, Is.LessThan(hard * 0.7f), name);
+            }
+        }
+
+        [Test]
+        public void RollIsItsOwn()
+        {
+            _profile.roll = 1f;
+            Measure(new FPCHeadMotion(_profile), out float size, out _, out float nod, out float tilt);
+            _profile.roll = 0.25f;
+            Measure(new FPCHeadMotion(_profile), out float lessSize, out _, out float lessNod, out float less);
+            Assert.That(tilt, Is.GreaterThan(1f));
+            Assert.That(less, Is.EqualTo(tilt * 0.25f).Within(1e-3f));
+            Assert.That(lessSize, Is.EqualTo(size).Within(1e-5f));
+            Assert.That(lessNod, Is.EqualTo(nod).Within(1e-3f));
         }
 
         [Test]
