@@ -116,6 +116,7 @@ namespace MHZE.InventorySystem
             public Image Icon;
             public TextMeshProUGUI Name;
             public TextMeshProUGUI Count;
+            public Material CountOutline; // the label's own copy of its font material, made by giving it an outline
             public float BaseX;
             public float Scale = 1f;
             public float Punch;
@@ -261,6 +262,11 @@ namespace MHZE.InventorySystem
         void OnDestroy()
         {
             if (canvasObject != null) Destroy(canvasObject);
+            foreach (SlotView view in views)
+            {
+                if (view.CountOutline != null) Destroy(view.CountOutline);
+            }
+
             DestroyArt();
         }
 
@@ -546,6 +552,7 @@ namespace MHZE.InventorySystem
             foreach (SlotView old in views)
             {
                 if (old.Root != null) Destroy(old.Root.gameObject);
+                if (old.CountOutline != null) Destroy(old.CountOutline); // TextMesh Pro does not destroy it with the label
             }
 
             views.Clear();
@@ -621,8 +628,10 @@ namespace MHZE.InventorySystem
             view.Count.rectTransform.pivot = new Vector2(1f, 0f);
             view.Count.rectTransform.sizeDelta = new Vector2(slotPixels * 0.9f, slotPixels * 0.42f);
             view.Count.rectTransform.anchoredPosition = new Vector2(-slotPixels * 0.1f, slotPixels * 0.05f);
+            Material plain = view.Count.fontSharedMaterial;
             view.Count.outlineWidth = 0.28f;
             view.Count.outlineColor = new Color32(0, 0, 0, 255);
+            if (view.Count.fontSharedMaterial != plain) view.CountOutline = view.Count.fontSharedMaterial;
             view.Count.gameObject.SetActive(false);
 
             return view;
