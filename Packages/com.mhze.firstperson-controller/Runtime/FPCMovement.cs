@@ -221,7 +221,7 @@ namespace MHZE.FirstPersonController
                 isCrouching = true;
                 targetHeight = settings.crouchHeight;
             }
-            else if (settings.toggleCrouch)
+            else if (settings.toggleCrouch && !input.holdToCrouch && !input.keepCrouched)
             {
                 if (input.CrouchPressed)
                 {

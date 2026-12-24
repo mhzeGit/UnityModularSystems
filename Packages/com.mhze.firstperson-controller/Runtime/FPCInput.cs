@@ -41,8 +41,17 @@ namespace MHZE.FirstPersonController
         /// <summary>True on the frame the crouch button was pressed.</summary>
         public bool CrouchPressed { get; private set; }
 
-        /// <summary>True while crouch is wanted: the button is held, or a gamepad toggle is on.</summary>
-        public bool CrouchHeld => crouchButtonHeld || crouchLatched;
+        /// <summary>True while crouch is wanted: the button is held, a gamepad toggle is on, or the game keeps him down.</summary>
+        public bool CrouchHeld => CrouchButton || keepCrouched;
+
+        /// <summary>The player's own part of <see cref="CrouchHeld"/>: the button is held or a gamepad toggle is on.</summary>
+        public bool CrouchButton => crouchButtonHeld || crouchLatched;
+
+        /// <summary>The crouch button went down since the last frame, also when it is up again already. Right at any moment of the frame.</summary>
+        public bool CrouchButtonPressed => crouchEnabled && !Still && crouchAction != null && crouchAction.action.WasPressedThisFrame();
+
+        /// <summary>The jump button went down since the last frame. Right at any moment of the frame.</summary>
+        public bool JumpButtonPressed => jumpEnabled && !Still && jumpAction != null && jumpAction.action.WasPressedThisFrame();
 
         /// <summary>True while running is wanted: the button is held or a gamepad toggle is on; with <see cref="runsByDefault"/> while it is not.</summary>
         public bool SprintHeld { get; private set; }
@@ -66,6 +75,18 @@ namespace MHZE.FirstPersonController
         /// the toggle until it is pressed again or the player stops.
         /// </summary>
         public bool runsByDefault;
+
+        /// <summary>With <see cref="runsByDefault"/>: the sprint button makes the player walk. False = it does nothing.</summary>
+        public bool sprintButtonWalks = true;
+
+        /// <summary>Crouch is held on every device: no toggle, whatever <see cref="toggleCrouchOnGamepad"/> says.</summary>
+        public bool holdToCrouch;
+
+        /// <summary>The game keeps him down, as if the button were held.</summary>
+        public bool keepCrouched;
+
+        /// <summary>How far a move stick has to be pushed for the full speed, 0..1. Keys are always full.</summary>
+        public float fullStickAt = 1f;
 
         private bool crouchButtonHeld;
         private bool crouchLatched;
@@ -172,6 +193,8 @@ namespace MHZE.FirstPersonController
 
             if (moveAction != null)
                 MoveInput = moveEnabled ? moveAction.action.ReadValue<Vector2>() : Vector2.zero;
+            if (fullStickAt > 0f && fullStickAt < 1f)
+                MoveInput = Vector2.ClampMagnitude(MoveInput / fullStickAt, 1f);
 
             if (lookAction != null)
             {
@@ -200,6 +223,13 @@ namespace MHZE.FirstPersonController
                 }
                 JumpHeld = jumpAction.action.IsPressed();
                 JumpReleased = jumpAction.action.WasReleasedThisFrame();
+            }
+
+            // Without toggles the button alone counts: what was switched on ends, and a release that nobody heard cannot keep him down.
+            if (holdToCrouch && (crouchLatched || crouchButtonHeld))
+            {
+                crouchButtonHeld = crouchAction != null && crouchAction.action.IsPressed();
+                crouchLatched = false;
             }
 
             if (crouchAction != null && crouchEnabled)
@@ -249,6 +279,7 @@ namespace MHZE.FirstPersonController
             }
 
             bool button = sprintLatched || (!toggled && held && !sprintHeldOver);
+            if (runsByDefault && !sprintButtonWalks) button = false;
             SprintHeld = sprintEnabled && button != runsByDefault;
         }
 
@@ -279,7 +310,7 @@ namespace MHZE.FirstPersonController
         private void OnCrouchStarted(InputAction.CallbackContext context)
         {
             if (!crouchEnabled || Still) return; // a press behind a menu is for the menu (B also closes it)
-            bool toggled = toggleCrouchOnGamepad && IsPad(context.control);
+            bool toggled = toggleCrouchOnGamepad && !holdToCrouch && IsPad(context.control);
             crouchLatched = toggled && !crouchLatched;
             crouchButtonHeld = !toggled;
             sprintLatched = false;

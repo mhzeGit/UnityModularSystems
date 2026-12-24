@@ -207,6 +207,43 @@ namespace MHZE.FirstPersonController
         public bool RunsByDefault { get; set; }
 
         /// <summary>
+        /// With <see cref="RunsByDefault"/>: the sprint button makes the player walk (true, the default). False = it does nothing, for a part of
+        /// the game where walking is never wanted (a chase): who still holds it out of habit goes on running. Set it back to true afterwards.
+        /// </summary>
+        public bool SprintButtonWalks { get; set; } = true;
+
+        /// <summary>
+        /// While true, crouch is held on every device, whatever <see cref="FPCSettings.toggleCrouch"/> and
+        /// <see cref="FPCSettings.toggleCrouchOnGamepad"/> say: down as long as the button is, up when it is let go and there is room. A
+        /// toggle that is on when it is set ends. Off by default; set it back to false afterwards.
+        /// </summary>
+        public bool HoldToCrouch { get; set; }
+
+        /// <summary>
+        /// While true, the game keeps the player down as if the crouch button were held (a slide that has to carry him under something).
+        /// For a while only, together with hold to crouch. When it is taken back he gets up by himself as soon as there is room.
+        /// </summary>
+        public bool KeepCrouched { get; set; }
+
+        /// <summary>The player wants to be down: the crouch button is held, or a gamepad toggle is on. Not <see cref="KeepCrouched"/>.</summary>
+        public bool IsCrouchButtonHeld => input != null && input.CrouchButton;
+
+        /// <summary>The crouch button went down since the last frame, also when it is up again already (a tap shorter than a frame).</summary>
+        public bool IsCrouchButtonPressed => input != null && input.CrouchButtonPressed;
+
+        /// <summary>The jump button went down since the last frame.</summary>
+        public bool IsJumpButtonPressed => input != null && input.JumpButtonPressed;
+
+        /// <summary>There is room over the player to stand up where he is.</summary>
+        public bool HasRoomToStand => movement == null || movement.HasRoomToStand();
+
+        /// <summary>
+        /// How far a move stick has to be pushed for the full speed (1, the default, = all the way). Lower it for a long run, where a tired thumb
+        /// would make the player slower; below it he still goes slower. Keys do not change. Set it back to 1 afterwards.
+        /// </summary>
+        public float FullStickAt { get; set; } = 1f;
+
+        /// <summary>
         /// How much of the wider view at speed shows (<see cref="FPCSettings.enableFovSpeedEffect"/>): 1 = as in the settings, 0 = none.
         /// Lower it where the player starts and stops all the time. A change eases in. Set it back to 1 afterwards.
         /// </summary>
@@ -581,6 +618,10 @@ namespace MHZE.FirstPersonController
             input.toggleCrouchOnGamepad = settings.toggleCrouchOnGamepad && !settings.toggleCrouch;
             input.toggleSprintOnGamepad = settings.toggleSprintOnGamepad;
             input.runsByDefault = RunsByDefault;
+            input.sprintButtonWalks = SprintButtonWalks;
+            input.holdToCrouch = HoldToCrouch;
+            input.keepCrouched = KeepCrouched;
+            input.fullStickAt = FullStickAt;
             input.Poll();
             if (!held)
             {

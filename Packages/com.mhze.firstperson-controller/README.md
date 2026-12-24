@@ -27,6 +27,12 @@ afterwards, and a crouch button pressed meanwhile belongs to the menu. Leave the
 same button makes the player walk. `EnableRun(false)` and crouching still stop it, and it comes back without a press.
 `SpeedFovScale` takes the wider view of running back where the player starts and stops all the time.
 
+For a part of the game where walking is never wanted (a chase, 1.18.0): with `SprintButtonWalks` false the button does nothing while he runs by
+default, so a habit of holding it does no harm. `HoldToCrouch` makes crouch a held button on every device, over both toggle settings;
+a toggle that is on then ends. `KeepCrouched` holds him down as if the button were held, for a slide that must be long enough
+even after a tap; read `IsCrouchButtonHeld`, `IsCrouchButtonPressed`, `HasRoomToStand` for it. `FullStickAt` (1) is how far a stick must be
+pushed for the full speed. By default none of them changes anything, and they are the game's to set back.
+
 ## Head motion (1.14.0)
 
 The head moves as a real one does: six movements over a stride (up, side, forward, nod, turn, lean), a landing with weight on
