@@ -162,6 +162,14 @@ namespace MHZE.FirstPersonController
         /// </summary>
         public void Poll()
         {
+            if (Still)
+            {
+                // What he holds stays as it was. The pointer may be let go of and caught again meanwhile: that is no look.
+                LookInput = Vector2.zero;
+                WatchPointer();
+                return;
+            }
+
             if (moveAction != null)
                 MoveInput = moveEnabled ? moveAction.action.ReadValue<Vector2>() : Vector2.zero;
 
@@ -172,12 +180,7 @@ namespace MHZE.FirstPersonController
                 if (lookDevice != null)
                     LookFromStick = !(lookDevice is Pointer);
 
-                if (Cursor.lockState != pointerWas)
-                {
-                    pointerWas = Cursor.lockState;
-                    pointerJump = PointerJumpFrames;
-                }
-
+                WatchPointer();
                 if (pointerJump > 0)
                 {
                     pointerJump--;
@@ -208,6 +211,16 @@ namespace MHZE.FirstPersonController
                 }
                 CrouchReleased = crouchAction.action.WasReleasedThisFrame();
             }
+        }
+
+        // No time passes in this frame: the game stands still behind a pause menu, or has just gone on and its actions read nothing yet.
+        private static bool Still => Application.isPlaying && Time.deltaTime <= 0f;
+
+        private void WatchPointer()
+        {
+            if (Cursor.lockState == pointerWas) return;
+            pointerWas = Cursor.lockState;
+            pointerJump = PointerJumpFrames;
         }
 
         private void PollSprint()
@@ -267,6 +280,7 @@ namespace MHZE.FirstPersonController
         {
             if (!crouchEnabled) return;
             bool toggled = toggleCrouchOnGamepad && IsPad(context.control);
+            if (toggled && Still) return; // that press was for the menu (B also closes it)
             crouchLatched = toggled && !crouchLatched;
             crouchButtonHeld = !toggled;
             sprintLatched = false;
