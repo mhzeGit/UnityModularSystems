@@ -227,7 +227,7 @@ public class DialogChoiceView : MonoBehaviour
 
     private void Update()
     {
-        if (!shown)
+        if (!shown || Time.timeScale <= 0f) // while the game stands still, keys and clicks belong to a pause menu
         {
             return;
         }

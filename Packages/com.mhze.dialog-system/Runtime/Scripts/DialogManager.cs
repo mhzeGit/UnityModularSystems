@@ -283,6 +283,12 @@ public class DialogManager : MonoBehaviour
     {
         TrackInputDevice();
 
+        // The game stands still (a pause menu): the conversation waits with it. It runs on real time otherwise.
+        if (Time.timeScale <= 0f)
+        {
+            return;
+        }
+
         if (choosing)
         {
             UpdateQuestion();

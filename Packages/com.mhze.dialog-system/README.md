@@ -85,6 +85,8 @@ Rounded corners are a standalone, reusable component rather than a dialog settin
   `DialogManager` to use a custom Input System action instead.
 - While text is typing out, advancing reveals the rest of the line; advancing again moves on.
 - Set a line's **Duration** above `0` and the manager auto-advances it once the duration elapses.
+- Text and durations run on real time (slow motion does not stretch them), but they wait while `Time.timeScale` is 0: a pause menu
+  stops the conversation where it is, ignores its keys and clicks, and it goes on afterwards. Do not switch the manager off for a pause: that ends the conversation.
 - Set `DialogManager` **Characters Per Second** to `0` to show every line instantly.
 - While a line that waits for the player is fully shown (no Duration, or auto-advance off), a **ContinueHint** label appears in the bottom-right corner of the
   screen ("Click LMB to continue"). Edit the wording on that label — `DialogView` only shows and
