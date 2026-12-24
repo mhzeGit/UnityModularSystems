@@ -283,8 +283,9 @@ public class DialogManager : MonoBehaviour
     {
         TrackInputDevice();
 
-        // The game stands still (a pause menu): the conversation waits with it. It runs on real time otherwise.
-        if (Time.timeScale <= 0f)
+        // The game stands still (a pause menu): the conversation waits with it. It runs on real time otherwise. The frame in which
+        // the game goes on has no time in it either: the press that closed the menu does not skip a line.
+        if (Time.timeScale <= 0f || Time.deltaTime <= 0f)
         {
             return;
         }
