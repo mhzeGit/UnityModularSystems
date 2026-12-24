@@ -29,7 +29,7 @@ namespace ModularNPC
 
         private DialogManager _manager;
         private Npc _npc;
-        private float _until;
+        private float _left; // real seconds, like the dialog; they stand still with the game
         private bool _holding;
 
         /// <summary>Speaker names that are this character.</summary>
@@ -61,7 +61,7 @@ namespace ModularNPC
         private void Update()
         {
             Connect();
-            if (_holding && Time.unscaledTime >= _until)
+            if (_holding && Time.timeScale > 0f && (_left -= Time.unscaledDeltaTime) <= 0f)
             {
                 Release();
             }
@@ -131,7 +131,7 @@ namespace ModularNPC
 
             talking.Hold(this, true);
             _holding = true;
-            _until = Time.unscaledTime + seconds;
+            _left = seconds;
         }
 
         private void Release()

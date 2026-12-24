@@ -55,7 +55,7 @@ System installed, add `NpcDialogTalking` to the NPC and list the speaker names i
 example `Girlfriend`): while one of those lines without a voice clip is on screen it holds the talking
 state (`NpcTalking.Hold(owner, true)`) for about as long as the text takes to say (Characters Per Second,
 default 14; at least Minimum Seconds; never past the line's own duration), and releases it when the line
-changes or the dialog ends. Voiced lines are left to the audio. Any other code can hold the state the same
+changes or the dialog ends. While the game stands still (`Time.timeScale` 0, a pause menu) it waits with the dialog. Voiced lines are left to the audio. Any other code can hold the state the same
 way with its own owner object.
 
 Expression offsets are removed in the scheduler early Update/FixedUpdate pass, before an Animator
