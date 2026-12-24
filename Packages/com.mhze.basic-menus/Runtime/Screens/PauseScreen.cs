@@ -172,7 +172,27 @@ namespace MHZE.BasicMenus
                 return;
             }
 
-            if (_isPaused) Resume();
+            // A player can give Pause the button that also chooses (rebinding swaps two buttons): in an open menu it only chooses.
+            if (!_isPaused || IsSubmit(context.control)) return;
+
+            // One press, one step back: from the options to this screen, and only the next press on to the game.
+            if (optionsScreen != null && optionsScreen.IsOpen)
+            {
+                optionsScreen.OnBack();
+                return;
+            }
+
+            Resume();
+        }
+
+        private static bool IsSubmit(InputControl control)
+        {
+            var actions = UnityEngine.InputSystem.InputSystem.actions;
+            var submit = actions != null ? actions.FindAction("UI/Submit") : null;
+            if (submit == null || control == null) return false;
+            foreach (var one in submit.controls)
+                if (one == control) return true;
+            return false;
         }
 
         /// <summary>Freeze the game and show the pause panel.</summary>

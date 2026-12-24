@@ -586,6 +586,11 @@ namespace MHZE.BasicMenus
             for (int i = 0; i < _rebindRows.Count; i++)
                 _rebindRows[i]?.ResetToDefault();
 
+            // Also what has no row of its own and only got a row's old button in a swap, such as Pause.
+            for (int i = 0; i < _rebindAssets.Count; i++)
+                _rebindAssets[i].RemoveAllBindingOverrides();
+
+            RefreshRebindRows();
             SaveInputRebindOverrides();
         }
 

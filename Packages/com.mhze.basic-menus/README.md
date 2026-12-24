@@ -58,6 +58,8 @@ You can also call `backRouter.HandleBack()` from a "Back" button, and `UIBackRou
 
 `PauseScreen` resolves its pause input in this order: assigned Pause action → project-wide `Pause` action → project-wide `UI/Cancel`. So Escape / gamepad B opens and closes the pause menu out of the box; assign a dedicated Pause action (e.g. Escape + gamepad Start) to keep Cancel exclusively for back routing.
 
+One press is one step back: with the options open, the Pause button closes them and stays on the pause screen; the next press goes on to the game (1.3.1).
+
 Screens expose C# events next to the inspector UnityEvents: `UIScreen.Opened` / `Closed`, and `PauseScreen.Paused` / `PauseScreen.Resumed`, so gameplay code can react without any inspector wiring.
 
 ### Input mode & cursor
