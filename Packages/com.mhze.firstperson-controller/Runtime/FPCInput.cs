@@ -278,9 +278,8 @@ namespace MHZE.FirstPersonController
 
         private void OnCrouchStarted(InputAction.CallbackContext context)
         {
-            if (!crouchEnabled) return;
+            if (!crouchEnabled || Still) return; // a press behind a menu is for the menu (B also closes it)
             bool toggled = toggleCrouchOnGamepad && IsPad(context.control);
-            if (toggled && Still) return; // that press was for the menu (B also closes it)
             crouchLatched = toggled && !crouchLatched;
             crouchButtonHeld = !toggled;
             sprintLatched = false;
