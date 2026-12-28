@@ -73,6 +73,15 @@ A visible lower body for a first-person player: legs that step with foot IK, and
   (`Create > MHZE > First Person Body > Body Hide Profile`): x = time over `duration` (0.35 s), y = share of `distance`
   (0.7 m) moved back, 0 = in place, 1 = fully back, where it disappears; showing plays it backwards. Default: ease in.
 
+### Kicking (`Kick`, `LegKickProfile`)
+
+`Kick(target, profile, leftLeg)` takes one foot off the ground, brings the knee up, drives the ball of the foot to a world
+point with the sole ahead and brings it back; the other foot stays down and the hips go into it. It returns false while the
+body is hidden, off the ground or already kicking. `IsKicking` says while it runs; `SolePoint(isLeft)` is the ball of a foot.
+The game lands its blow at `LegKickProfile.contact` (share of `duration`), when the foot is there. A target farther than the
+leg reaches is met as nearly as it can be. All motion is in the profile's curves (`reach`, `chamber`, `hips`); without a
+profile the defaults are used (0.45 s).
+
 ### Air profile (`LegAirProfile`)
 
 `Create > MHZE > First Person Body > Leg Air Profile`. Read when each jump, fall or climb starts.

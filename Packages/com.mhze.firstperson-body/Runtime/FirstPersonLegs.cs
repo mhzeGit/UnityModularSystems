@@ -211,6 +211,99 @@ namespace MHZE.FirstPersonBody
             return true;
         }
 
+        // ------------------------------------------------------------------ kick
+
+        private LegKickProfile _kick;
+        private Leg _kicker;
+        private Vector3 _kickAt, _kickAhead;
+        private float _kickClock;
+
+        /// <summary>True while a foot is off the ground for a <see cref="Kick"/>.</summary>
+        public bool IsKicking => _kicker != null;
+
+        /// <summary>
+        /// One foot goes to <paramref name="target"/> (world space, fixed for the whole kick) with its sole ahead and comes back,
+        /// along the curves of the profile; the other stays down and the gait waits. A target farther than the leg reaches is met
+        /// as nearly as it can be. False, and nothing happens: the body is hidden, off the ground or already kicking.
+        /// </summary>
+        public bool Kick(Vector3 target, LegKickProfile with = null, bool leftLeg = true)
+        {
+            if (!_awake || !IsShown || _airborne || !_ready || _kicker != null) return false;
+            _kick = with != null ? with : LegKickProfile.Fallback;
+            _kicker = leftLeg ? _left : _right;
+            _kickAt = target;
+            Vector3 ahead = Vector3.ProjectOnPlane(target - transform.position, Vector3.up);
+            _kickAhead = ahead.sqrMagnitude > 1e-4f ? ahead.normalized : transform.forward;
+            _kickClock = 0f;
+            _left.swinging = _right.swinging = false;
+            _striding = _leaping = false;
+            return true;
+        }
+
+        /// <summary>The ball of one foot (the toe joint, else the ankle), for tests and effects that must meet the foot.</summary>
+        public Vector3 SolePoint(bool isLeft)
+        {
+            LegBones leg = isLeft ? left : right;
+            return leg.toe != null ? leg.toe.position : leg.foot.position;
+        }
+
+        // Both feet follow the body while one kicks: it comes down where it would stand now.
+        private void UpdateKick(float dt)
+        {
+            _kickClock += dt / Mathf.Max(0.05f, _kick.duration);
+            float follow = 1f - Mathf.Exp(-14f * dt);
+            foreach (Leg leg in Legs())
+            {
+                RaycastHit ground = GroundAt(HomeWorld(leg) + _velocity * 0.06f);
+                leg.ground = ground;
+                leg.footPos = Vector3.Lerp(leg.footPos, ground.point, follow);
+                leg.normal = Vector3.Slerp(leg.normal, ground.normal, follow);
+                leg.yaw = Quaternion.Slerp(leg.yaw, transform.rotation, follow);
+                leg.roll = 0f;
+            }
+            if (_kickClock >= 1f) _kicker = null;
+        }
+
+        // The hips go into it: after they are placed for standing, before the legs are solved.
+        private void KickHips()
+        {
+            if (_kicker == null) return;
+            float push = _kick.hips.Evaluate(Mathf.Clamp01(_kickClock));
+            model.position += _kickAhead * (push * _kick.hipsForward) + Vector3.up * (push * _kick.hipsUp);
+        }
+
+        private void SolveKick(Leg leg, float side)
+        {
+            float t = Mathf.Clamp01(_kickClock), reach = _kick.reach.Evaluate(t);
+            leg.thigh.localRotation = leg.restThigh;
+            leg.calf.localRotation = leg.restCalf;
+
+            Quaternion stands = FootRotation(leg, 0f);
+            Quaternion aims = Quaternion.AngleAxis(-_kick.soleAhead, Vector3.Cross(Vector3.up, _kickAhead))
+                              * (Quaternion.LookRotation(_kickAhead) * Quaternion.Inverse(transform.rotation) * stands);
+            Vector3 sole = leg.toe != null ? aims * leg.toeOffset : Vector3.zero;
+            Vector3 ankle = Vector3.LerpUnclamped(leg.footPos + leg.normal * ankleHeight, _kickAt - sole, reach)
+                            + Vector3.up * (_kick.chamber.Evaluate(t) * _kick.chamberHeight);
+
+            Vector3 hip = leg.thigh.position, way = ankle - hip;
+            float length = way.magnitude;
+            if (length < 1e-4f) return;
+            Vector3 dir = way / length;
+            length = Mathf.Clamp(length, Mathf.Abs(leg.upper - leg.lower) + 1e-3f, (leg.upper + leg.lower) * 0.999f);
+
+            // the knee points up and ahead
+            Vector3 pole = Vector3.ProjectOnPlane(Vector3.up + _kickAhead * 0.6f + Vector3.Cross(Vector3.up, _kickAhead) * (side * 0.15f), dir);
+            if (pole.sqrMagnitude < 1e-6f) pole = Vector3.ProjectOnPlane(_kickAhead, dir);
+            pole.Normalize();
+            float cos = Mathf.Clamp((leg.upper * leg.upper + length * length - leg.lower * leg.lower) / (2f * leg.upper * length), -1f, 1f);
+            Vector3 knee = hip + dir * (leg.upper * cos) + pole * (leg.upper * Mathf.Sqrt(1f - cos * cos));
+
+            leg.thigh.rotation = Quaternion.FromToRotation(leg.calf.position - hip, knee - hip) * leg.thigh.rotation;
+            Vector3 kneeNow = leg.calf.position;
+            leg.calf.rotation = Quaternion.FromToRotation(leg.foot.position - kneeNow, hip + dir * length - kneeNow) * leg.calf.rotation;
+            leg.foot.rotation = Quaternion.Slerp(stands, aims, Mathf.Clamp01(reach));
+        }
+
         /// <summary>The foot (ankle) bone of one leg, read-only: for effects that follow the real feet.</summary>
         public Transform FootBone(bool isLeft) => (isLeft ? left : right).foot;
 
@@ -317,7 +410,11 @@ namespace MHZE.FirstPersonBody
             _awake = true;
         }
 
-        private void OnEnable() => _ready = false;
+        private void OnEnable()
+        {
+            _ready = false;
+            _kicker = null;
+        }
 
         private void InitLeg(Leg leg, float side)
         {
@@ -353,7 +450,11 @@ namespace MHZE.FirstPersonBody
             _clock += dt;
 
             FollowView();
-            if (!UpdateHiding(dt)) return; // hidden: nothing to pose
+            if (!UpdateHiding(dt)) // hidden: nothing to pose
+            {
+                _kicker = null;
+                return;
+            }
             Vector3 pos = transform.position;
             Vector3 delta = pos - _lastPos;
             _lastPos = pos;
@@ -371,11 +472,15 @@ namespace MHZE.FirstPersonBody
 
             UpdateAir(dt, delta, p);
             ClipTorso(_climbing);
-            if (!_airborne) UpdateGait(dt, p);
+            if (_kicker != null) UpdateKick(dt);
+            else if (!_airborne) UpdateGait(dt, p);
             UpdateSwings(dt);
             UpdateHips(dt);
-            SolveLeg(_left, -1f);
-            SolveLeg(_right, 1f);
+            KickHips();
+            if (_kicker == _left) SolveKick(_left, -1f);
+            else SolveLeg(_left, -1f);
+            if (_kicker == _right) SolveKick(_right, 1f);
+            else SolveLeg(_right, 1f);
 
             // Moving out or in: the whole posed body, feet too, slides straight back from the player (FollowView puts it
             // back in place next frame, before anything reads the position).
@@ -524,6 +629,7 @@ namespace MHZE.FirstPersonBody
         // Leaves the wall (or starts a jump): no foot on it, no step under way, the air pose starts over.
         private void LetGo()
         {
+            _kicker = null;
             _climbing = false;
             _hangTime = _airClock = _fallTime = 0f;
             foreach (Leg leg in Legs())
