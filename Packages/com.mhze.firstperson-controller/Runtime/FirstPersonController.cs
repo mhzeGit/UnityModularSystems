@@ -199,6 +199,14 @@ namespace MHZE.FirstPersonController
         public float SpeedMultiplier { get; set; } = 1f;
 
         /// <summary>
+        /// Walk and run speed (m/s) in the place he is in now, instead of the settings' <see cref="FPCSettings.walkSpeed"/> and
+        /// <see cref="FPCSettings.runSpeed"/>; 0 = as in the settings. <see cref="SpeedMultiplier"/> still applies on top.
+        /// </summary>
+        public float WalkSpeedHere { get; set; }
+        /// <inheritdoc cref="WalkSpeedHere"/>
+        public float RunSpeedHere { get; set; }
+
+        /// <summary>
         /// While true, moving means running, without a button, and the sprint button makes the player walk (held; on a gamepad with
         /// <see cref="FPCSettings.toggleSprintOnGamepad"/> until the next press or until he stops). <see cref="EnableRun"/>(false) and
         /// crouching stop it as ever, and it comes back by itself. A stick pushed a little still goes slowly. Off by default; for a
@@ -626,6 +634,8 @@ namespace MHZE.FirstPersonController
             if (!held)
             {
                 movement.SpeedMultiplier = SpeedMultiplier;
+                movement.WalkSpeedHere = WalkSpeedHere;
+                movement.RunSpeedHere = RunSpeedHere;
                 movement.Update(input, Time.deltaTime);
                 forceMove.Update(Time.deltaTime);
             }

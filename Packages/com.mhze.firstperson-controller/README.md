@@ -114,6 +114,8 @@ Changed since 1.11.0: a profile made with it takes the new defaults (its old cur
 - **No jumps at a hand-over.** When a script takes or places the player within a metre of where he is, the eyes catch up with the body, what shows
   of a jump or a landing runs out, and the field of view goes on from the last picture. A `SetPosition` farther away is a cut: everything starts clean.
 - `CameraHeightOffset` raises or lowers the eyes (metres, negative lowers).
+- `WalkSpeedHere` / `RunSpeedHere` set the walk and run speed (m/s) for one place (a slow house, say); 0 = the
+  settings. Set them back to 0 on leaving.
 - `SpeedMultiplier` scales walk, run and crouch speed (1 = unchanged), for sticky or heavy ground; the
   acceleration still applies, so a change eases in. Set it back to 1 afterwards.
 

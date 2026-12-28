@@ -46,6 +46,12 @@ namespace MHZE.FirstPersonController
         /// <summary>Scales walk, run and crouch speed (1 = unchanged). Set by the controller every frame.</summary>
         public float SpeedMultiplier { get; set; } = 1f;
 
+        /// <summary>Walk and run speed instead of the settings' (0 = the settings'). Set by the controller every frame.</summary>
+        public float WalkSpeedHere { get; set; }
+        public float RunSpeedHere { get; set; }
+        private float WalkSpeed => WalkSpeedHere > 0f ? WalkSpeedHere : settings.walkSpeed;
+        private float RunSpeed => RunSpeedHere > 0f ? RunSpeedHere : settings.runSpeed;
+
         // --- Events ----------------------------------------------
 
         public event Action OnGrounded;
@@ -99,7 +105,7 @@ namespace MHZE.FirstPersonController
 
             // --- Target speed --------------------------------------
             float maxSpeed = isCrouching ? settings.crouchSpeed
-                          : (input.SprintHeld ? settings.runSpeed : settings.walkSpeed);
+                          : (input.SprintHeld ? RunSpeed : WalkSpeed);
 
             maxSpeed *= Mathf.Max(0f, SpeedMultiplier);
             Vector3 targetVelocity = worldMove * maxSpeed;
@@ -365,7 +371,7 @@ namespace MHZE.FirstPersonController
                 Posture = currentPosture,
                 IsMoving = IsMoving,
                 IsRunning = IsMoving && !isCrouching
-                            && moveVelocity.magnitude > settings.walkSpeed * 0.9f,
+                            && moveVelocity.magnitude > WalkSpeed * 0.9f,
                 InForceLook = false,
                 InForceMove = isForceMoving
             };
