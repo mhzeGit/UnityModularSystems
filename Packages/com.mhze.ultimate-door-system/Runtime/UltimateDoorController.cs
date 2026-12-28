@@ -92,6 +92,12 @@ namespace MHZE.UltimateDoorSystem
     public ArgEventBinding OnLockFailed = new ArgEventBinding();
     public ArgEventBinding OnAttemptOpenLocked = new ArgEventBinding();
 
+    /// <summary>
+    /// Somebody (the interactor) has just used the door: opened it, closed it or tried it while locked. Not raised for
+    /// calls that name nobody. A hanging handle on that side flicks; a listener can do the same for its own things.
+    /// </summary>
+    public event Action<Transform> HandUsed;
+
     private Transform _transform;
     private Quaternion _restRotation;
     private Vector3 _restPosition;
@@ -435,6 +441,7 @@ namespace MHZE.UltimateDoorSystem
     {
         if (_state == DoorState.Locked)
         {
+            if (interactor) HandUsed?.Invoke(interactor);
             HandleAttemptOpenLocked();
             return;
         }
@@ -444,6 +451,7 @@ namespace MHZE.UltimateDoorSystem
         LastInteractor = interactor;
         StopExistingRoutine();
         _isOpening = true;
+        if (interactor) HandUsed?.Invoke(interactor);
 
         if (playOpenSound) PlaySound(_openSound);
 
@@ -512,6 +520,7 @@ namespace MHZE.UltimateDoorSystem
         LastInteractor = interactor;
         StopExistingRoutine();
         _isOpening = false;
+        if (interactor) HandUsed?.Invoke(interactor);
 
         PlaySound(_closeSound);
 
@@ -547,6 +556,7 @@ namespace MHZE.UltimateDoorSystem
     {
         if (_state == DoorState.Locked)
         {
+            if (interactor) HandUsed?.Invoke(interactor);
             HandleAttemptOpenLocked();
             return;
         }
