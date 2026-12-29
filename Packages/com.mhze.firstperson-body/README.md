@@ -126,6 +126,9 @@ The profile is read when each step starts, so edits apply from the next step, al
 
 ## Footsteps (`Footsteps`, `FootstepSurfaceLibrary`, `FootstepSurface`)
 
+A surface can also have its own clips for running (`runningSpeed` and faster) and for landing, and a scuff played when the
+player stops (`scuffFromSpeed`); empty lists keep the walking clips and no scuff.
+
 The library lists surfaces top to bottom; the first is the default. A surface has name keywords, clips (one at random,
 never the same twice running), volume, a pitch range, a dust colour and a dust count. The surface under a landing foot is,
 in order: a `FootstepSurface` tag on the collider or a parent (by surface name); the strongest terrain layer at that

@@ -27,6 +27,14 @@ namespace MHZE.FirstPersonBody
         [Tooltip("Fall speed in m/s of a hard landing: the loudest, lowest landing and the most dust.")]
         [SerializeField] private float hardLandingSpeed = 7f;
 
+        [Header("Running and stopping")]
+        [Tooltip("Steps at this speed or faster play the surface's running clips.")]
+        [SerializeField] private float runningSpeed = 4.5f;
+        [Tooltip("Stopping from at least this speed plays the surface's scuff.")]
+        [SerializeField] private float scuffFromSpeed = 2f;
+
+        private float _moving;
+
         private ParticleSystem _dust;
 
         /// <summary>The surface of the last step, for game code that reacts to it (e.g. wet feet after water).</summary>
@@ -57,6 +65,20 @@ namespace MHZE.FirstPersonBody
             if (legs != null) legs.Stepped -= OnStepped;
         }
 
+        private void Update()
+        {
+            if (legs == null || source == null) return;
+            float speed = legs.Speed;
+            if (speed > _moving) _moving = speed;
+            if (speed > 0.4f) return;
+            bool stopped = _moving >= scuffFromSpeed && legs.IsShown;
+            _moving = 0f;
+            AudioClip scuff = stopped && LastSurface != null ? LastSurface.PickScuff() : null;
+            if (scuff == null) return;
+            source.pitch = Random.Range(LastSurface.pitch.x, LastSurface.pitch.y);
+            source.PlayOneShot(scuff, LastSurface.volume);
+        }
+
         private void OnStepped(FootStep step)
         {
             FootstepSurfaceLibrary.Surface surface = library != null ? library.Resolve(step.Hit) : null;
@@ -67,7 +89,7 @@ namespace MHZE.FirstPersonBody
                 ? Mathf.Clamp01(step.Speed / hardLandingSpeed)
                 : Mathf.Clamp01(step.Speed / fullSpeed);
 
-            AudioClip clip = surface.PickClip();
+            AudioClip clip = surface.PickClip(!step.IsLanding && step.Speed >= runningSpeed, step.IsLanding);
             if (clip != null && source != null)
             {
                 float volume = step.IsLanding

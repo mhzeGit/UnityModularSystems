@@ -24,6 +24,12 @@ namespace MHZE.FirstPersonBody
             public string[] keywords = new string[0];
             [Tooltip("Played one at random per step, never the same one twice in a row.")]
             public AudioClip[] clips = new AudioClip[0];
+            [Tooltip("Optional. Steps at running speed; empty = the walking clips.")]
+            public AudioClip[] runClips = new AudioClip[0];
+            [Tooltip("Optional. Landing after a jump or fall; empty = the walking clips.")]
+            public AudioClip[] landClips = new AudioClip[0];
+            [Tooltip("Optional. A soft scuff when the player comes to a stop; empty = none.")]
+            public AudioClip[] scuffClips = new AudioClip[0];
             [Range(0f, 2f)] public float volume = 1f;
             [Tooltip("Random pitch range per step.")]
             public Vector2 pitch = new Vector2(0.93f, 1.07f);
@@ -32,17 +38,27 @@ namespace MHZE.FirstPersonBody
             [Tooltip("Dust particles per step at full speed; 0 = none (water, carpet).")]
             [Range(0, 30)] public int dustCount = 5;
 
-            [NonSerialized] private int _last = -1;
+            [NonSerialized] private AudioClip _last;
 
             /// <summary>A random clip, not the one played last; null when the surface has none.</summary>
-            public AudioClip PickClip()
+            public AudioClip PickClip() => Pick(clips);
+
+            /// <summary>The same for a run or a landing: that list's clips, or the walking ones when it is empty.</summary>
+            public AudioClip PickClip(bool running, bool landing)
             {
-                if (clips == null || clips.Length == 0) return null;
-                if (clips.Length == 1) return clips[0];
-                int i = UnityEngine.Random.Range(0, clips.Length - 1);
-                if (i >= _last) i++;
-                _last = i;
-                return clips[i];
+                AudioClip[] own = landing ? landClips : running ? runClips : null;
+                return Pick(own != null && own.Length > 0 ? own : clips);
+            }
+
+            /// <summary>A scuff for coming to a stop; null when the surface has none.</summary>
+            public AudioClip PickScuff() => Pick(scuffClips);
+
+            private AudioClip Pick(AudioClip[] from)
+            {
+                if (from == null || from.Length == 0) return null;
+                int i = UnityEngine.Random.Range(0, from.Length);
+                if (from.Length > 1 && from[i] == _last) i = (i + 1 + UnityEngine.Random.Range(0, from.Length - 1)) % from.Length;
+                return _last = from[i];
             }
 
             public bool Matches(string text)
